@@ -23,7 +23,7 @@ export default function Login() {
 
   return (
     <div className="login">
-      <div className="login-arte" style={{ backgroundImage: "url(/marca/banner.svg)" }} aria-hidden />
+      <div className="login-arte" style={{ backgroundImage: "url(/marca/login-arte.svg)" }} aria-hidden />
       <form className="login-caixa" onSubmit={enviar}>
         <img src="/marca/logo.svg" alt="Gestão HFB · Hospital Federal de Bonsucesso" className="login-logo" />
         <h1>Acesso ao painel</h1>

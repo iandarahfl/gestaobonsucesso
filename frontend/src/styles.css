@@ -277,7 +277,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
   .grade-2, .grade-3 { grid-template-columns: 1fr; }
   .conteudo { padding: 16px; }
   .login { grid-template-columns: 1fr; }
-  .login-arte { min-height: 160px; }
+  .login-arte { display: none; }
 }
 
 /* Impressão */
