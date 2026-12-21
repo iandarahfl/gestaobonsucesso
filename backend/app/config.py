@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +18,16 @@ class Settings(BaseSettings):
     admin_password: str | None = None
     admin_name: str = "Superadmin"
     max_upload_mb: int = 120
+
+    @field_validator("database_url")
+    @classmethod
+    def _driver_psycopg(cls, v: str) -> str:
+        """Aceita a URL como o Easypanel mostra (postgres://...) e usa o driver psycopg 3."""
+        v = v.strip()
+        for prefixo in ("postgres://", "postgresql://"):
+            if v.startswith(prefixo):
+                return "postgresql+psycopg://" + v[len(prefixo):]
+        return v
 
     @property
     def cors_list(self) -> list[str]:
