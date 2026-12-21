@@ -25,7 +25,7 @@ docs/       modelagem e regras de importação
 
 ```bash
 cp .env.example .env      # troque senhas e SECRET_KEY
-docker compose up -d --build
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
 ```
 
 A interface fica em `http://localhost:8080` e a documentação da API em `/api/docs`.
@@ -33,10 +33,12 @@ Na primeira subida é criado o superadmin definido em `ADMIN_EMAIL` / `ADMIN_PAS
 
 ### Easypanel
 
-1. Crie um projeto e adicione um serviço **Compose** apontando para este repositório.
-2. Cadastre as variáveis do `.env.example` no painel (não versionar o `.env`).
-3. Aponte o domínio (registro.br) para o serviço `web`, porta 80, com HTTPS ativado.
-4. Agende backup diário do volume `dados_db`.
+1. Crie um projeto e adicione um serviço **Compose**.
+2. Em **Source**, escolha GitHub, repositório `iandarahfl/gestaobonsucesso`, branch `claude/project-thread-gs483a` e arquivo `docker-compose.yml`.
+3. Em **Environment**, cole as variáveis do `.env.example` com valores reais (não versionar o `.env`).
+4. Clique em **Deploy**. A primeira subida cria as tabelas e o superadmin.
+5. Em **Domains**, aponte o domínio (ou o domínio provisório do Easypanel) para o serviço `web`, porta `80`, com HTTPS.
+6. Agende backup diário do volume `dados_db`.
 
 ## Desenvolvimento local
 

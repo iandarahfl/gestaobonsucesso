@@ -35,8 +35,10 @@ services:
     build: ./frontend
     restart: unless-stopped
     depends_on: [api]
-    ports:
-      - "8080:80"
+    # Sem "ports": no Easypanel o acesso é pelo domínio (aba Domains -> serviço web, porta 80),
+    # sempre com HTTPS. Para rodar na sua máquina use também docker-compose.local.yml.
+    expose:
+      - "80"
 
 volumes:
   dados_db:
