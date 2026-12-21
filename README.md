@@ -33,6 +33,25 @@ Na primeira subida é criado o superadmin definido em `ADMIN_EMAIL` / `ADMIN_PAS
 
 ### Easypanel
 
+Há dois jeitos. O mais simples é o **A**.
+
+**A. App com o Dockerfile da raiz + Postgres do Easypanel**
+
+1. No projeto, crie um serviço **Postgres** (anote host, usuário, senha e banco que ele mostrar).
+2. Crie um serviço **App**. Em **Source**, escolha GitHub, repositório `iandarahfl/gestaobonsucesso`, branch `claude/project-thread-gs483a`. Em **Build**, escolha **Dockerfile** (arquivo `Dockerfile`, na raiz).
+3. Em **Environment**:
+   ```
+   DATABASE_URL=postgresql+psycopg://USUARIO:SENHA@HOST_INTERNO:5432/BANCO
+   SECRET_KEY=texto-aleatorio-com-mais-de-32-caracteres
+   ADMIN_EMAIL=...
+   ADMIN_PASSWORD=...
+   CORS_ORIGINS=https://seu-endereco
+   ```
+4. Em **Domains**, porta `8000`. Clique em **Deploy**.
+
+**B. Compose (banco, API e nginx em três contêineres)**
+
+
 1. Crie um projeto e adicione um serviço **Compose**.
 2. Em **Source**, escolha GitHub, repositório `iandarahfl/gestaobonsucesso`, branch `claude/project-thread-gs483a` e arquivo `docker-compose.yml`.
 3. Em **Environment**, cole as variáveis do `.env.example` com valores reais (não versionar o `.env`).

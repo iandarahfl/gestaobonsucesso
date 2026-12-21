@@ -1,6 +1,9 @@
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
@@ -42,7 +45,28 @@ def criar_app(iniciar: bool = True) -> FastAPI:
     def saude():
         return {"ok": True}
 
+    servir_interface(app)
     return app
+
+
+def servir_interface(app: FastAPI) -> None:
+    """Imagem única (Dockerfile da raiz): a API também entrega a interface compilada."""
+    pasta = os.environ.get("STATIC_DIR")
+    if not pasta or not Path(pasta).is_dir():
+        return
+    raiz = Path(pasta).resolve()
+    cabecalhos = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+                  "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow"}
+
+    @app.api_route("/{caminho:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def interface(caminho: str):
+        if caminho.startswith("api/"):
+            raise HTTPException(404)
+        arquivo = (raiz / caminho).resolve()
+        if caminho and arquivo.is_file() and arquivo.is_relative_to(raiz):
+            cache = {"Cache-Control": "public, max-age=2592000, immutable"} if caminho.startswith("assets/") else {}
+            return FileResponse(arquivo, headers={**cabecalhos, **cache})
+        return FileResponse(raiz / "index.html", headers={**cabecalhos, "Cache-Control": "no-cache"})
 
 
 app = criar_app()
