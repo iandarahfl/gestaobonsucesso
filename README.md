@@ -1,0 +1,98 @@
+# Gestão HFB
+
+Painel de **Fila Cirúrgica**, **Centro Cirúrgico** e **Gestão de Leitos** do Hospital Federal de Bonsucesso.
+Os dados vêm dos relatórios exportados do SMSRio e do e-SUS Report, importados pela própria interface.
+
+![Banner](frontend/public/marca/banner.png)
+
+## Stack
+
+| Parte | Tecnologia |
+|---|---|
+| API | Python 3.12, FastAPI, SQLAlchemy 2, Alembic |
+| Banco | PostgreSQL 16 |
+| Importação | pandas, xlrd (`.xls` binário), lxml (`.xls` em HTML), CSV do e-SUS |
+| Interface | React 19, Vite, TypeScript, Recharts |
+| Implantação | Docker Compose (pensado para VPS com Easypanel) |
+
+```
+backend/    API, modelos, importadores, migrações e testes
+frontend/   interface web e identidade visual (public/marca)
+docs/       modelagem e regras de importação
+```
+
+## Rodar com Docker
+
+```bash
+cp .env.example .env      # troque senhas e SECRET_KEY
+docker compose up -d --build
+```
+
+A interface fica em `http://localhost:8080` e a documentação da API em `/api/docs`.
+Na primeira subida é criado o superadmin definido em `ADMIN_EMAIL` / `ADMIN_PASSWORD`; troque a senha no primeiro acesso.
+
+### Easypanel
+
+1. Crie um projeto e adicione um serviço **Compose** apontando para este repositório.
+2. Cadastre as variáveis do `.env.example` no painel (não versionar o `.env`).
+3. Aponte o domínio (registro.br) para o serviço `web`, porta 80, com HTTPS ativado.
+4. Agende backup diário do volume `dados_db`.
+
+## Desenvolvimento local
+
+```bash
+# API
+cd backend
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+export DATABASE_URL=postgresql+psycopg://hfb:hfb@localhost:5432/hfb SECRET_KEY=dev-chave-com-mais-de-32-caracteres
+export ADMIN_EMAIL=admin@exemplo.com ADMIN_PASSWORD=admin12345
+alembic upgrade head
+uvicorn app.main:app --reload
+
+# testes (usam SQLite em memória e arquivos fictícios)
+pytest -q
+
+# Interface
+cd ../frontend
+npm install
+npm run dev     # http://localhost:5173, com proxy de /api para :8000
+```
+
+## Rotina diária de importação
+
+Na tela **Importações**, arraste um ou mais arquivos. O tipo de relatório é reconhecido pelo cabeçalho.
+
+| Relatório | Origem | Como atualiza |
+|---|---|---|
+| Fila cirúrgica (`exportacao.xls`) | SMSRio | Atualiza por CNS + procedimento + data de entrada; quem some da exportação é marcado como fora da fila |
+| Salas cirúrgicas (`ExtracaoPeriodoSalasCirurgicas`) | SMSRio | Substitui o período exportado |
+| Relação de leitos hospitalares e da emergência (`RelacaoLeitos`) | SMSRio | Foto do momento: cada importação vira um censo. Importe sempre no mesmo horário |
+| Histórico de movimentação (máx. 7 dias) | SMSRio | Atualiza por paciente + leito + entrada |
+| Relatório de internação | e-SUS Report | Atualiza por AIH/BE. Exporte uma janela larga (ex.: últimos 60 dias) |
+
+Unidades `ZZZ` do e-SUS são leitos virtuais: ficam fora da capacidade e da ocupação, mas contam nas internações e saídas.
+
+## Perfis
+
+| Perfil | Acesso |
+|---|---|
+| Superadmin | Tudo, incluindo usuários |
+| Chefia do NIR | Painéis, importações e observações na fila |
+| Atualização | Painéis e importações |
+| Analista | Painéis (leitura) |
+| Direção | Painéis com nomes abreviados e sem CNS/prontuário |
+
+## LGPD
+
+- Só são gravadas as colunas necessárias aos painéis (sem endereço completo, sem CPF de médicos).
+- Logins, importações, observações, mudanças de usuários e aberturas de fichas da fila ficam registrados na tabela `auditoria`.
+- Direção vê dados agregados e nomes mascarados.
+- Os arquivos exportados nunca devem ser versionados (o `.gitignore` bloqueia `.xls`, `.xlsx` e `.csv`).
+- Site marcado como `noindex`; use sempre HTTPS.
+
+## Pendências
+
+- **Grade de horários das salas cirúrgicas**: a tabela `salas_grade` já existe, mas falta a fonte. Sem ela a taxa de utilização aparece como “—”.
+- **Integração com Apps Script** do sistema de referência: a definir.
+- **Marca**: logo e banner em `frontend/public/marca` são uma identidade própria do painel, não os logotipos oficiais do HFB, GHC ou Ministério da Saúde. Se a comunicação do hospital fornecer as marcas oficiais, basta substituir os arquivos.

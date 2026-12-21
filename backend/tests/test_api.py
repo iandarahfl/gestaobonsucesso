@@ -1,0 +1,59 @@
+from . import amostras
+from .conftest import entrar
+
+
+def _carregar(cliente, h):
+    for nome, conteudo in [("fila.xls", amostras.fila()), ("salas.xls", amostras.cirurgias()),
+                           ("leitos.xls", amostras.leitos_hosp()), ("internacao.csv", amostras.internacoes_csv())]:
+        r = cliente.post("/api/importacoes", files={"arquivo": (nome, conteudo)}, headers=h)
+        assert r.status_code == 201, r.text
+
+
+def test_login_invalido(cliente):
+    assert cliente.post("/api/auth/login", json={"email": "admin@exemplo.com", "senha": "errada"}).status_code == 401
+    assert cliente.get("/api/fila/resumo").status_code == 401
+
+
+def test_telas(cliente):
+    h = entrar(cliente)
+    _carregar(cliente, h)
+    r = cliente.get("/api/fila/resumo?recorte=2026-12-21", headers=h).json()
+    assert r["total"] == 2 and r["judicializados"] == 1
+    r = cliente.get("/api/fila/pacientes?recorte=2026-12-21&especialidade=CIRURGIA GERAL", headers=h).json()
+    assert r["total"] == 1 and r["itens"][0]["nome"] == "MARIA TESTE"
+    fid = r["itens"][0]["id"]
+    assert cliente.post(f"/api/fila/{fid}/observacoes", json={"texto": "Contato feito"}, headers=h).status_code == 201
+    assert cliente.get(f"/api/fila/{fid}", headers=h).json()["observacoes"][0]["texto"] == "Contato feito"
+
+    r = cliente.get("/api/centro/resumo?inicio=2026-12-01&fim=2026-12-02", headers=h).json()
+    assert r["realizadas"] == 2 and r["suspensas"] == 1 and r["programadas"] == 2
+    assert r["taxa_suspensao"] == 50.0 and r["atraso_medio_primeira_min"] == 30
+    assert r["taxa_utilizacao"] is None  # sem grade de horários cadastrada
+
+    r = cliente.get("/api/leitos/mapa", headers=h).json()
+    assert r["indicadores"]["instalados"] == 4 and r["indicadores"]["operacionais"] == 3
+    assert r["indicadores"]["taxa_ocupacao"] == 33.3
+    r = cliente.get("/api/leitos/saidas?inicio=2026-12-01&fim=2026-12-31", headers=h).json()
+    assert r["saidas"] == 2 and r["saidas_leitos_virtuais"] == 1 and r["por_tipo"]["evasao"] == 1
+
+
+def test_perfis(cliente):
+    h = entrar(cliente)
+    _carregar(cliente, h)
+    d = entrar(cliente, "dir@exemplo.com")
+    item = cliente.get("/api/fila/pacientes?recorte=2026-12-21", headers=d).json()["itens"][0]
+    assert item["cns"] is None and item["nome"].endswith(".")  # Direção não vê identificação
+    assert cliente.post("/api/importacoes", files={"arquivo": ("f.xls", amostras.fila())}, headers=d).status_code == 403
+    assert cliente.get("/api/usuarios", headers=d).status_code == 403
+    nir = entrar(cliente, "nir@exemplo.com")
+    assert cliente.post("/api/importacoes", files={"arquivo": ("f.xls", amostras.fila())}, headers=nir).status_code == 201
+
+
+def test_gestao_de_usuarios(cliente):
+    h = entrar(cliente)
+    r = cliente.post("/api/usuarios", json={"nome": "Analista", "email": "ana@exemplo.com", "perfil": "analista",
+                                            "senha": "12345678"}, headers=h)
+    assert r.status_code == 201
+    uid = r.json()["id"]
+    assert cliente.patch(f"/api/usuarios/{uid}", json={"ativo": False}, headers=h).json()["ativo"] is False
+    assert cliente.post("/api/auth/login", json={"email": "ana@exemplo.com", "senha": "12345678"}).status_code == 401

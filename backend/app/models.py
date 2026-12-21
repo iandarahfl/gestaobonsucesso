@@ -1,0 +1,368 @@
+"""Modelo de dados do sistema de gestão do HFB.
+
+Cada fonte (SMSRio / e-SUS Report) alimenta sua própria tabela. As tabelas guardam
+apenas as colunas usadas pelas telas (minimização de dados pessoais, LGPD).
+"""
+
+from datetime import date, datetime
+from enum import StrEnum
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+class Perfil(StrEnum):
+    SUPERADMIN = "superadmin"
+    CHEFIA_NIR = "chefia_nir"
+    ATUALIZACAO = "atualizacao"
+    ANALISTA = "analista"
+    DIRECAO = "direcao"
+
+
+PERFIS_IMPORTACAO = {Perfil.SUPERADMIN, Perfil.CHEFIA_NIR, Perfil.ATUALIZACAO}
+PERFIS_OBSERVACAO = {Perfil.SUPERADMIN, Perfil.CHEFIA_NIR, Perfil.ATUALIZACAO}
+
+
+class TipoImportacao(StrEnum):
+    FILA = "fila"  # Fila cirúrgica (SMSRio)
+    CIRURGIAS = "cirurgias"  # Extração período salas cirúrgicas (SMSRio)
+    LEITOS_HOSPITALAR = "leitos_hospitalar"  # Relação de leitos hospitalares (SMSRio)
+    LEITOS_EMERGENCIA = "leitos_emergencia"  # Relação de leitos da emergência (SMSRio)
+    MOVIMENTACAO = "movimentacao"  # Histórico de movimentação (SMSRio, 7 dias)
+    INTERNACOES = "internacoes"  # Relatório de internação (e-SUS Report)
+
+
+def agora() -> datetime:
+    return datetime.now()
+
+
+# --------------------------------------------------------------------------- usuários
+
+
+class Usuario(Base):
+    __tablename__ = "usuarios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(160))
+    email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    senha_hash: Mapped[str] = mapped_column(String(200))
+    perfil: Mapped[str] = mapped_column(String(30))
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    ultimo_acesso: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Auditoria(Base):
+    """Registro de quem fez o quê (login, importação, observação, gestão de usuários)."""
+
+    __tablename__ = "auditoria"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    acao: Mapped[str] = mapped_column(String(60))
+    entidade: Mapped[str | None] = mapped_column(String(60))
+    entidade_id: Mapped[str | None] = mapped_column(String(60))
+    detalhes: Mapped[dict | None] = mapped_column(JSON)
+    ip: Mapped[str | None] = mapped_column(String(60))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+
+
+class Importacao(Base):
+    __tablename__ = "importacoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(30), index=True)
+    arquivo_nome: Mapped[str] = mapped_column(String(255))
+    arquivo_sha256: Mapped[str] = mapped_column(String(64))
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    status: Mapped[str] = mapped_column(String(20), default="processando")  # processando|concluida|erro
+    iniciado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    concluido_em: Mapped[datetime | None] = mapped_column(DateTime)
+    referencia: Mapped[datetime | None] = mapped_column(DateTime)  # data/hora do censo, quando houver
+    periodo_inicio: Mapped[date | None] = mapped_column(Date)
+    periodo_fim: Mapped[date | None] = mapped_column(Date)
+    linhas_lidas: Mapped[int] = mapped_column(Integer, default=0)
+    inseridas: Mapped[int] = mapped_column(Integer, default=0)
+    atualizadas: Mapped[int] = mapped_column(Integer, default=0)
+    removidas: Mapped[int] = mapped_column(Integer, default=0)
+    ignoradas: Mapped[int] = mapped_column(Integer, default=0)
+    mensagem: Mapped[str | None] = mapped_column(Text)
+
+    usuario: Mapped[Usuario | None] = relationship()
+
+
+# --------------------------------------------------------------------------- fila cirúrgica
+
+
+class FilaCirurgica(Base):
+    """Uma solicitação da fila cirúrgica (chave: CNS + código do procedimento + data de entrada)."""
+
+    __tablename__ = "fila_cirurgica"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(80), unique=True)
+    cns: Mapped[str | None] = mapped_column(String(20), index=True)
+    prontuario: Mapped[str | None] = mapped_column(String(20), index=True)
+    nome: Mapped[str] = mapped_column(String(200))
+    data_nascimento: Mapped[date | None] = mapped_column(Date)
+    sexo: Mapped[str | None] = mapped_column(String(15))
+    telefones: Mapped[str | None] = mapped_column(String(200))
+    municipio: Mapped[str | None] = mapped_column(String(100))
+    bairro: Mapped[str | None] = mapped_column(String(100))
+    medico_solicitante: Mapped[str | None] = mapped_column(String(200))
+    cod_procedimento: Mapped[str] = mapped_column(String(20), index=True)
+    procedimento: Mapped[str] = mapped_column(String(300))
+    especialidade: Mapped[str] = mapped_column(String(120), index=True)
+    cid: Mapped[str | None] = mapped_column(String(20))
+    cid_descricao: Mapped[str | None] = mapped_column(String(300))
+    data_entrada: Mapped[date] = mapped_column(Date, index=True)
+    status_origem: Mapped[str] = mapped_column(String(200))
+    situacao: Mapped[str] = mapped_column(String(30), index=True)  # em_fila | melhora_clinica | encerrado
+    motivo_saida: Mapped[str | None] = mapped_column(String(60))
+    data_alteracao_status: Mapped[date | None] = mapped_column(Date)
+    data_saida: Mapped[date | None] = mapped_column(Date, index=True)
+    ordem_fila: Mapped[int | None] = mapped_column(Integer)
+    tempo_espera_dias: Mapped[int | None] = mapped_column(Integer)
+    regulacao: Mapped[str | None] = mapped_column(String(40))
+    codigo_regulacao: Mapped[str | None] = mapped_column(String(30))
+    judicializada: Mapped[bool] = mapped_column(Boolean, default=False)
+    prioridade: Mapped[str | None] = mapped_column(String(30))
+    lateralidade: Mapped[str | None] = mapped_column(String(30))
+    complexidade: Mapped[str | None] = mapped_column(String(20))
+    risco_cirurgico: Mapped[str | None] = mapped_column(String(40))
+    data_risco_cirurgico: Mapped[date | None] = mapped_column(Date)
+    hospital_origem: Mapped[str | None] = mapped_column(String(200))
+    presente_ultima_importacao: Mapped[bool] = mapped_column(Boolean, default=True)
+    importacao_id: Mapped[int | None] = mapped_column(ForeignKey("importacoes.id"))
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, onupdate=agora)
+
+    observacoes: Mapped[list["FilaObservacao"]] = relationship(
+        back_populates="fila", order_by="FilaObservacao.criado_em"
+    )
+
+
+class FilaStatusHistorico(Base):
+    """Mudanças de status percebidas entre importações (a planilha é uma foto do momento)."""
+
+    __tablename__ = "fila_status_historico"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fila_id: Mapped[int] = mapped_column(ForeignKey("fila_cirurgica.id", ondelete="CASCADE"), index=True)
+    status_anterior: Mapped[str | None] = mapped_column(String(200))
+    status_novo: Mapped[str] = mapped_column(String(200))
+    data_alteracao: Mapped[date | None] = mapped_column(Date)
+    importacao_id: Mapped[int | None] = mapped_column(ForeignKey("importacoes.id"))
+    registrado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
+class FilaObservacao(Base):
+    __tablename__ = "fila_observacoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fila_id: Mapped[int] = mapped_column(ForeignKey("fila_cirurgica.id", ondelete="CASCADE"), index=True)
+    texto: Mapped[str] = mapped_column(Text)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+    fila: Mapped[FilaCirurgica] = relationship(back_populates="observacoes")
+    usuario: Mapped[Usuario | None] = relationship()
+
+
+# --------------------------------------------------------------------------- centro cirúrgico
+
+
+class SalaCirurgica(Base):
+    __tablename__ = "salas_cirurgicas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(120), unique=True)  # ex.: "P1 - Sala cirúrgica 03"
+    predio: Mapped[str | None] = mapped_column(String(20))
+    ativa: Mapped[bool] = mapped_column(Boolean, default=True)
+    considerar_nos_totais: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class SalaGrade(Base):
+    """Grade de horários disponibilizados por sala (base da taxa de utilização). A definir com o HFB."""
+
+    __tablename__ = "salas_grade"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sala_id: Mapped[int] = mapped_column(ForeignKey("salas_cirurgicas.id", ondelete="CASCADE"))
+    dia_semana: Mapped[int] = mapped_column(Integer)  # 0 = segunda ... 6 = domingo
+    minutos_disponiveis: Mapped[int] = mapped_column(Integer)
+    especialidade: Mapped[str | None] = mapped_column(String(120))
+    vigente_de: Mapped[date] = mapped_column(Date)
+    vigente_ate: Mapped[date | None] = mapped_column(Date)
+
+
+class OcupacaoEspecialidade(Base):
+    """Mapeia a ocupação do cirurgião (ex.: MEDICO UROLOGISTA) para a especialidade da tela."""
+
+    __tablename__ = "ocupacao_especialidade"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ocupacao: Mapped[str] = mapped_column(String(160), unique=True)
+    especialidade: Mapped[str] = mapped_column(String(120))
+
+
+class Cirurgia(Base):
+    """Uma linha da extração de salas cirúrgicas. Sem ID na origem: cada importação substitui o período."""
+
+    __tablename__ = "cirurgias"
+    __table_args__ = (Index("ix_cirurgias_data_sala", "data", "sala"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    data: Mapped[date] = mapped_column(Date, index=True)
+    sala: Mapped[str] = mapped_column(String(120))
+    tipo: Mapped[str | None] = mapped_column(String(30))  # Eletiva | Emergência
+    stand_by: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(20), index=True)  # Realizada | Cancelada | Atrasada | Agendada
+    paciente: Mapped[str] = mapped_column(String(200))
+    cns: Mapped[str | None] = mapped_column(String(20), index=True)
+    prontuario: Mapped[str | None] = mapped_column(String(20))
+    unidade_emergencia: Mapped[str | None] = mapped_column(String(200))
+    cirurgioes: Mapped[str | None] = mapped_column(Text)
+    ocupacao_cirurgiao: Mapped[str | None] = mapped_column(String(160))
+    anestesistas: Mapped[str | None] = mapped_column(Text)
+    procedimento: Mapped[str] = mapped_column(String(400))
+    lateralidade: Mapped[str | None] = mapped_column(String(30))
+    especialidade: Mapped[str | None] = mapped_column(String(120), index=True)
+    complexidade: Mapped[str | None] = mapped_column(String(20))
+    observacao: Mapped[str | None] = mapped_column(Text)
+    posicao_fila: Mapped[int | None] = mapped_column(Integer)
+    sem_fila: Mapped[bool] = mapped_column(Boolean, default=False)
+    entrada_sala: Mapped[datetime | None] = mapped_column(DateTime)
+    inicio_anestesia: Mapped[datetime | None] = mapped_column(DateTime)
+    inicio_cirurgia: Mapped[datetime | None] = mapped_column(DateTime)
+    fim_cirurgia: Mapped[datetime | None] = mapped_column(DateTime)
+    saida_sala: Mapped[datetime | None] = mapped_column(DateTime)
+    justificativa_cancelamento: Mapped[str | None] = mapped_column(String(200))
+    importacao_id: Mapped[int | None] = mapped_column(ForeignKey("importacoes.id"))
+
+
+# --------------------------------------------------------------------------- leitos
+
+
+class Leito(Base):
+    """Cadastro de leitos. Enfermaria de 3 dígitos = prédio, andar, enfermaria (121 = P1, 2º andar, enf. 1)."""
+
+    __tablename__ = "leitos"
+    __table_args__ = (UniqueConstraint("tipo", "enfermaria_num", "leito"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(20))  # hospitalar | emergencia
+    enfermaria_num: Mapped[str] = mapped_column(String(10))
+    leito: Mapped[str] = mapped_column(String(10))
+    predio: Mapped[int | None] = mapped_column(Integer)
+    andar: Mapped[int | None] = mapped_column(Integer)
+    enfermaria: Mapped[int | None] = mapped_column(Integer)
+    setor: Mapped[str | None] = mapped_column(String(120))  # NOME ENFERMARIA / NOME SALA
+    virtual: Mapped[bool] = mapped_column(Boolean, default=False)
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    @property
+    def codigo(self) -> str:
+        return f"{self.enfermaria_num}.{str(self.leito).zfill(2)}"
+
+
+class CensoLeito(Base):
+    """Situação de um leito numa importação da Relação de Leitos (foto do momento)."""
+
+    __tablename__ = "censo_leitos"
+    __table_args__ = (Index("ix_censo_import_leito", "importacao_id", "leito_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    importacao_id: Mapped[int] = mapped_column(ForeignKey("importacoes.id", ondelete="CASCADE"))
+    referencia: Mapped[datetime] = mapped_column(DateTime, index=True)
+    leito_id: Mapped[int] = mapped_column(ForeignKey("leitos.id"))
+    status: Mapped[str] = mapped_column(String(20))  # OCUPADO | LIVRE | IMPEDIDO | RESERVADO | ...
+    cns: Mapped[str | None] = mapped_column(String(20))
+    prontuario: Mapped[str | None] = mapped_column(String(20))
+    paciente: Mapped[str | None] = mapped_column(String(200))
+    sexo: Mapped[str | None] = mapped_column(String(5))
+    data_nascimento: Mapped[date | None] = mapped_column(Date)
+    aih: Mapped[str | None] = mapped_column(String(20))
+    data_internacao: Mapped[datetime | None] = mapped_column(DateTime)
+    data_internacao_leito: Mapped[datetime | None] = mapped_column(DateTime)
+    cid: Mapped[str | None] = mapped_column(String(20))
+    codigo_ser: Mapped[str | None] = mapped_column(String(20))
+    motivo_impedimento: Mapped[str | None] = mapped_column(String(120))
+    data_impedimento: Mapped[datetime | None] = mapped_column(DateTime)
+    reserva_paciente: Mapped[str | None] = mapped_column(String(200))
+    reserva_solicitada_em: Mapped[datetime | None] = mapped_column(DateTime)
+    reserva_previsao: Mapped[datetime | None] = mapped_column(DateTime)
+    situacao_permanencia: Mapped[str | None] = mapped_column(String(120))
+    modo_ventilatorio: Mapped[str | None] = mapped_column(String(80))
+    longa_permanencia: Mapped[bool] = mapped_column(Boolean, default=False)
+    cronico: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    leito: Mapped[Leito] = relationship()
+
+
+class PassagemLeito(Base):
+    """Histórico de movimentação: uma passagem do paciente por um leito."""
+
+    __tablename__ = "passagens_leito"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(80), unique=True)
+    cns: Mapped[str | None] = mapped_column(String(20), index=True)
+    paciente: Mapped[str] = mapped_column(String(200))
+    grupo: Mapped[str | None] = mapped_column(String(60))
+    tipo_clinico: Mapped[str | None] = mapped_column(String(80))
+    enfermaria_num: Mapped[str] = mapped_column(String(10))
+    leito: Mapped[str] = mapped_column(String(10))
+    entrada: Mapped[datetime] = mapped_column(DateTime, index=True)
+    saida: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    transferencia_interna: Mapped[bool] = mapped_column(Boolean, default=False)
+    importacao_id: Mapped[int | None] = mapped_column(ForeignKey("importacoes.id"))
+
+
+class Internacao(Base):
+    """Relatório de internação do e-SUS Report: uma linha por AIH/BE, com o tipo de alta."""
+
+    __tablename__ = "internacoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    registro: Mapped[str] = mapped_column(String(30), unique=True)  # REGISTRO_(AIH/BE)
+    data_internacao: Mapped[date] = mapped_column(Date, index=True)
+    especialidade: Mapped[str | None] = mapped_column(String(120), index=True)
+    unidade: Mapped[str | None] = mapped_column(String(200))
+    enfermaria: Mapped[str | None] = mapped_column(String(60))
+    leito_codigo: Mapped[str | None] = mapped_column(String(20))
+    leito_virtual: Mapped[bool] = mapped_column(Boolean, default=False)
+    emergencia: Mapped[bool] = mapped_column(Boolean, default=False)
+    prontuario: Mapped[str | None] = mapped_column(String(20), index=True)
+    paciente: Mapped[str] = mapped_column(String(200))
+    idade_anos: Mapped[int | None] = mapped_column(Integer)
+    sexo: Mapped[str | None] = mapped_column(String(15))
+    cid_internacao: Mapped[str | None] = mapped_column(String(20))
+    cid_internacao_descricao: Mapped[str | None] = mapped_column(String(300))
+    procedimento_cod: Mapped[str | None] = mapped_column(String(15))
+    procedimento: Mapped[str | None] = mapped_column(String(300))
+    data_alta: Mapped[date | None] = mapped_column(Date, index=True)
+    tipo_alta: Mapped[str | None] = mapped_column(String(120))
+    grupo_alta: Mapped[str | None] = mapped_column(String(20))  # alta | obito | transferencia | evasao | outros
+    cid_alta: Mapped[str | None] = mapped_column(String(20))
+    tempo_internacao_horas: Mapped[int | None] = mapped_column(Integer)
+    data_obito: Mapped[date | None] = mapped_column(Date)
+    medico_assistente: Mapped[str | None] = mapped_column(String(200))
+    importacao_id: Mapped[int | None] = mapped_column(ForeignKey("importacoes.id"))
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, onupdate=agora)
+
+
+__all__ = [n for n in dir() if not n.startswith("_") and n not in {"func"}]

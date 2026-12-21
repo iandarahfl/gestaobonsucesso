@@ -1,0 +1,304 @@
+"""Tela Fila Cirúrgica: indicadores, especialidades, pacientes em fila, saídas e ficha do paciente."""
+
+from collections import Counter, defaultdict
+from datetime import date
+from statistics import median
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from .. import models as m
+from ..db import get_db
+from ..deps import exigir, mascarar_nome, usuario_atual, ve_identificacao
+from ..schemas import ObservacaoCriar
+from .util import fim_do_mes, meses_ate, pagina
+
+router = APIRouter(prefix="/api/fila", tags=["fila cirúrgica"])
+
+FAIXAS_ESPERA = [("Até 30 dias", 0, 30), ("31 a 180 dias", 31, 180), ("181 a 365 dias", 181, 365),
+                 ("1 a 2 anos", 366, 730), ("Mais de 2 anos", 731, 10**6)]
+
+
+class Filtros:
+    def __init__(
+        self,
+        recorte: date | None = None,
+        especialidade: list[str] = Query(default=[]),
+        procedimento: list[str] = Query(default=[]),
+        situacao: list[str] = Query(default=[]),
+        prioridade: list[str] = Query(default=[]),
+        complexidade: list[str] = Query(default=[]),
+        sexo: list[str] = Query(default=[]),
+        ano_entrada: list[int] = Query(default=[]),
+        judicializada: bool | None = None,
+        cid: str | None = None,
+        busca: str | None = None,
+    ):
+        self.recorte = recorte or date.today()
+        self.especialidade, self.procedimento, self.situacao = especialidade, procedimento, situacao
+        self.prioridade, self.complexidade, self.sexo, self.ano_entrada = prioridade, complexidade, sexo, ano_entrada
+        self.judicializada, self.cid, self.busca = judicializada, cid, busca
+
+    def aplicar(self, q):
+        F = m.FilaCirurgica
+        for col, vals in ((F.especialidade, self.especialidade), (F.procedimento, self.procedimento),
+                          (F.prioridade, self.prioridade), (F.complexidade, self.complexidade), (F.sexo, self.sexo)):
+            if vals:
+                q = q.where(col.in_(vals))
+        if self.judicializada is not None:
+            q = q.where(F.judicializada.is_(self.judicializada))
+        if self.cid:
+            q = q.where(F.cid.ilike(f"{self.cid}%"))
+        if self.busca:
+            b = f"%{self.busca.strip()}%"
+            q = q.where(or_(F.nome.ilike(b), F.cns.ilike(b), F.prontuario.ilike(b)))
+        return q
+
+
+def _em_fila(f: m.FilaCirurgica, d: date) -> bool:
+    return f.data_entrada <= d and (f.data_saida is None or f.data_saida > d) and (
+        f.situacao != "encerrado" or f.data_saida is not None
+    )
+
+
+def _espera(f: m.FilaCirurgica, d: date) -> int:
+    return (d - f.data_entrada).days
+
+
+def _idade(nasc: date | None, d: date) -> int | None:
+    if not nasc:
+        return None
+    return d.year - nasc.year - ((d.month, d.day) < (nasc.month, nasc.day))
+
+
+def _carregar(db: Session, filtros: Filtros) -> list[m.FilaCirurgica]:
+    return list(db.scalars(filtros.aplicar(select(m.FilaCirurgica))))
+
+
+def _filtrar_fila(regs: list[m.FilaCirurgica], f: Filtros) -> list[m.FilaCirurgica]:
+    d = f.recorte
+    out = [r for r in regs if _em_fila(r, d)]
+    if f.situacao:
+        out = [r for r in out if r.situacao in f.situacao]
+    if f.ano_entrada:
+        out = [r for r in out if r.data_entrada.year in f.ano_entrada]
+    return out
+
+
+@router.get("/opcoes")
+def opcoes(_: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
+    F = m.FilaCirurgica
+
+    def dist(col):
+        return [v for v in db.scalars(select(col).distinct().order_by(col)) if v]
+
+    return {
+        "especialidade": dist(F.especialidade),
+        "procedimento": dist(F.procedimento),
+        "prioridade": dist(F.prioridade),
+        "complexidade": dist(F.complexidade),
+        "sexo": dist(F.sexo),
+        "situacao": [{"valor": "em_fila", "rotulo": "Aguardando cirurgia"},
+                     {"valor": "melhora_clinica", "rotulo": "Aguardando melhora clínica"}],
+        "ano_entrada": sorted({d.year for d in db.scalars(select(F.data_entrada))}),
+    }
+
+
+@router.get("/resumo")
+def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
+    todos = _carregar(db, f)
+    d = f.recorte
+    fila = _filtrar_fila(todos, f)
+    esperas = [_espera(r, d) for r in fila]
+    corte_antigo = d.year - 2
+    sexo = Counter(r.sexo or "Não informado" for r in fila)
+    menores = sum(1 for r in fila if (i := _idade(r.data_nascimento, d)) is not None and i <= 18)
+
+    # Evolução: tamanho da fila no fim de cada um dos últimos 12 meses.
+    evolucao = []
+    for ano, mes in meses_ate(d, 12):
+        ref = min(fim_do_mes(ano, mes), d)
+        evolucao.append({"mes": f"{ano}-{mes:02d}", "total": sum(1 for r in todos if _em_fila(r, ref))})
+    fluxo = defaultdict(lambda: {"entradas": 0, "saidas": 0})
+    meses = {f"{a}-{mm:02d}" for a, mm in meses_ate(d, 12)}
+    for r in todos:
+        k = f"{r.data_entrada:%Y-%m}"
+        if k in meses:
+            fluxo[k]["entradas"] += 1
+        if r.data_saida and (k2 := f"{r.data_saida:%Y-%m}") in meses:
+            fluxo[k2]["saidas"] += 1
+
+    por_esp = defaultdict(list)
+    for r in fila:
+        por_esp[r.especialidade].append(_espera(r, d))
+    por_ano = Counter(r.data_entrada.year for r in fila)
+    procs = Counter(r.procedimento for r in fila)
+    matriz = defaultdict(Counter)
+    for r in fila:
+        matriz[r.especialidade][r.data_entrada.year] += 1
+
+    return {
+        "recorte": d,
+        "total": len(fila),
+        "aguardando_cirurgia": sum(1 for r in fila if r.situacao != "melhora_clinica"),
+        "aguardando_melhora": sum(1 for r in fila if r.situacao == "melhora_clinica"),
+        "entradas_antigas": {"ate_ano": corte_antigo,
+                             "total": sum(1 for r in fila if r.data_entrada.year <= corte_antigo)},
+        "sexo": dict(sexo),
+        "ate_18_anos": menores,
+        "mediana_espera_dias": round(median(esperas)) if esperas else None,
+        "judicializados": sum(1 for r in fila if r.judicializada),
+        "especialidades": len(por_esp),
+        "evolucao": evolucao,
+        "fluxo": [{"mes": k, **fluxo[k]} for k in sorted(meses)],
+        "faixas_espera": [{"faixa": n, "total": sum(1 for e in esperas if a <= e <= b)} for n, a, b in FAIXAS_ESPERA],
+        "por_especialidade": sorted(
+            [{"especialidade": k, "total": len(v), "mediana_dias": round(median(v))} for k, v in por_esp.items()],
+            key=lambda x: -x["total"]),
+        "por_ano_entrada": [{"ano": a, "total": por_ano[a]} for a in sorted(por_ano)],
+        "matriz_especialidade_ano": {
+            "anos": sorted(por_ano),
+            "linhas": [{"especialidade": e, "valores": dict(c)} for e, c in sorted(matriz.items(), key=lambda x: -sum(x[1].values()))],
+        },
+        "procedimentos": [{"procedimento": p, "total": n} for p, n in procs.most_common(15)],
+        "prioridade": dict(Counter(r.prioridade or "Sem informação" for r in fila)),
+    }
+
+
+@router.get("/pacientes")
+def pacientes(
+    f: Filtros = Depends(),
+    pagina_n: int = Query(1, alias="pagina", ge=1),
+    por_pagina: int = Query(25, ge=5, le=200),
+    u: m.Usuario = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+):
+    d = f.recorte
+    fila = sorted(_filtrar_fila(_carregar(db, f), f), key=lambda r: (r.data_entrada, r.ordem_fila or 0))
+    ident = ve_identificacao(u)
+    linhas = [
+        {
+            "id": r.id,
+            "ordem": r.ordem_fila,
+            "cns": r.cns if ident else None,
+            "nome": r.nome if ident else mascarar_nome(r.nome),
+            "prontuario": r.prontuario if ident else None,
+            "idade": _idade(r.data_nascimento, d),
+            "sexo": r.sexo,
+            "procedimento": r.procedimento,
+            "especialidade": r.especialidade,
+            "data_entrada": r.data_entrada,
+            "espera_dias": _espera(r, d),
+            "cid": r.cid,
+            "prioridade": r.prioridade,
+            "situacao": r.situacao,
+            "judicializada": r.judicializada,
+            "observacoes": len(r.observacoes),
+        }
+        for r in fila
+    ]
+    return pagina(linhas, pagina_n, por_pagina)
+
+
+@router.get("/saidas")
+def saidas(
+    inicio: date,
+    fim: date,
+    f: Filtros = Depends(),
+    pagina_n: int = Query(1, alias="pagina", ge=1),
+    por_pagina: int = Query(25, ge=5, le=200),
+    u: m.Usuario = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+):
+    F = m.FilaCirurgica
+    q = f.aplicar(select(F).where(F.situacao == "encerrado", F.data_saida >= inicio, F.data_saida <= fim))
+    regs = list(db.scalars(q))
+    operados = [r for r in regs if (r.motivo_saida or "").startswith("Cirurgia realizada")]
+    tempos = [(r.data_saida - r.data_entrada).days for r in operados]
+    por_mes = Counter(f"{r.data_saida:%Y-%m}" for r in regs)
+    ident = ve_identificacao(u)
+    lista = sorted(regs, key=lambda r: r.data_saida, reverse=True)
+    return {
+        "total": len(regs),
+        "cirurgias_realizadas": len(operados),
+        "outros_encerramentos": len(regs) - len(operados),
+        "tempo_medio_ate_cirurgia_dias": round(sum(tempos) / len(tempos)) if tempos else None,
+        "por_motivo": dict(Counter(r.motivo_saida for r in regs).most_common()),
+        "por_mes": [{"mes": k, "total": por_mes[k]} for k in sorted(por_mes)],
+        "por_especialidade": dict(Counter(r.especialidade for r in regs).most_common()),
+        "lista": pagina(
+            [{"id": r.id, "nome": r.nome if ident else mascarar_nome(r.nome), "sexo": r.sexo,
+              "prontuario": r.prontuario if ident else None, "especialidade": r.especialidade,
+              "procedimento": r.procedimento, "data_entrada": r.data_entrada, "data_saida": r.data_saida,
+              "motivo": r.motivo_saida} for r in lista],
+            pagina_n, por_pagina),
+    }
+
+
+@router.get("/{fid}")
+def ficha(fid: int, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
+    r = db.scalar(
+        select(m.FilaCirurgica).where(m.FilaCirurgica.id == fid)
+        .options(selectinload(m.FilaCirurgica.observacoes).selectinload(m.FilaObservacao.usuario))
+    )
+    if not r:
+        raise HTTPException(404, "Registro não encontrado.")
+    ident = ve_identificacao(u)
+    hoje = date.today()
+    historico = db.scalars(select(m.FilaStatusHistorico).where(m.FilaStatusHistorico.fila_id == fid)
+                           .order_by(m.FilaStatusHistorico.registrado_em)).all()
+    resposta = {
+        "id": r.id,
+        "nome": r.nome if ident else mascarar_nome(r.nome),
+        "cns": r.cns if ident else None,
+        "prontuario": r.prontuario if ident else None,
+        "telefones": r.telefones if ident else None,
+        "municipio": r.municipio,
+        "bairro": r.bairro if ident else None,
+        "idade": _idade(r.data_nascimento, hoje),
+        "sexo": r.sexo,
+        "especialidade": r.especialidade,
+        "procedimento": r.procedimento,
+        "cod_procedimento": r.cod_procedimento,
+        "lateralidade": r.lateralidade,
+        "cid": r.cid,
+        "cid_descricao": r.cid_descricao,
+        "prioridade": r.prioridade,
+        "complexidade": r.complexidade,
+        "risco_cirurgico": r.risco_cirurgico,
+        "judicializada": r.judicializada,
+        "regulacao": r.regulacao,
+        "codigo_regulacao": r.codigo_regulacao,
+        "medico_solicitante": r.medico_solicitante,
+        "data_entrada": r.data_entrada,
+        "ordem_fila": r.ordem_fila,
+        "status": r.status_origem,
+        "situacao": r.situacao,
+        "motivo_saida": r.motivo_saida,
+        "data_saida": r.data_saida,
+        "espera_dias": ((r.data_saida or hoje) - r.data_entrada).days,
+        "presente_ultima_importacao": r.presente_ultima_importacao,
+        "historico": [{"de": h.status_anterior, "para": h.status_novo, "data": h.data_alteracao,
+                       "registrado_em": h.registrado_em} for h in historico],
+        "observacoes": [{"id": o.id, "texto": o.texto, "autor": o.usuario.nome if o.usuario else None,
+                         "criado_em": o.criado_em} for o in r.observacoes],
+    }
+    if ident:  # LGPD: registra quem abriu a ficha identificada
+        db.add(m.Auditoria(usuario_id=u.id, acao="ficha_fila_consultada", entidade="fila_cirurgica",
+                           entidade_id=str(fid)))
+        db.commit()
+    return resposta
+
+
+@router.post("/{fid}/observacoes", status_code=201)
+def observar(fid: int, dados: ObservacaoCriar, u: m.Usuario = Depends(exigir(*m.PERFIS_OBSERVACAO)),
+             db: Session = Depends(get_db)):
+    if not db.get(m.FilaCirurgica, fid):
+        raise HTTPException(404, "Registro não encontrado.")
+    o = m.FilaObservacao(fila_id=fid, texto=dados.texto.strip(), usuario_id=u.id)
+    db.add(o)
+    db.flush()
+    db.add(m.Auditoria(usuario_id=u.id, acao="observacao_fila", entidade="fila_cirurgica", entidade_id=str(fid)))
+    db.commit()
+    return {"id": o.id, "texto": o.texto, "autor": u.nome, "criado_em": o.criado_em}

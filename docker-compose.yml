@@ -1,0 +1,42 @@
+# Sobe banco, API e interface. No Easypanel, use "App > Docker Compose" com este arquivo
+# e aponte o domínio para o serviço "web" (porta 80).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hfb
+      POSTGRES_USER: hfb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes:
+      - dados_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hfb -d hfb"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://hfb:${POSTGRES_PASSWORD}@db:5432/hfb
+      SECRET_KEY: ${SECRET_KEY:?defina SECRET_KEY no .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-Superadmin}
+      TOKEN_MINUTES: ${TOKEN_MINUTES:-600}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-120}
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "8080:80"
+
+volumes:
+  dados_db:

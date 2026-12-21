@@ -1,0 +1,20 @@
+# Dependências e builds
+node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Configuração local e segredos
+.env
+*.env.local
+
+# Dados de pacientes: NUNCA versionar exportações do SMSRio / e-SUS
+*.xls
+*.xlsx
+*.csv
+uploads/
+dados/
+*.tsbuildinfo

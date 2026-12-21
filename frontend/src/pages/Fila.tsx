@@ -1,0 +1,337 @@
+import { useState } from "react";
+import { api, podeObservar } from "../api";
+import { useAuth } from "../auth";
+import { GraficoBarras, GraficoLinha, GraficoRosca, objParaLista } from "../components/graficos";
+import { Cabecalho } from "../components/Layout";
+import { Abas, Barras, Campo, Card, Chip, Detalhe, Estado, Gaveta, Kpi, Multi, Paginador, baixarCsv } from "../components/ui";
+import { data, dataHora, diasAtrasISO, hojeISO, int, mes, pct } from "../fmt";
+import { useApi } from "../hooks";
+
+type Aba = "geral" | "especialidades" | "pacientes" | "saidas";
+
+const FILTROS_VAZIOS = {
+  recorte: hojeISO(),
+  especialidade: [] as string[],
+  procedimento: [] as string[],
+  situacao: [] as string[],
+  prioridade: [] as string[],
+  complexidade: [] as string[],
+  sexo: [] as string[],
+  ano_entrada: [] as string[],
+  judicializada: "",
+  cid: "",
+  busca: "",
+};
+
+const tomPrioridade = (p?: string) => (p === "VERMELHO" ? "perigo" : p === "AMARELO" ? "alerta" : p === "VERDE" ? "ok" : "neutro");
+
+export default function Fila() {
+  const { usuario } = useAuth();
+  const [aba, setAba] = useState<Aba>("geral");
+  const [f, setF] = useState(FILTROS_VAZIOS);
+  const [verFiltros, setVerFiltros] = useState(false);
+  const [pagina, setPagina] = useState(1);
+  const [saidaIni, setSaidaIni] = useState(diasAtrasISO(180));
+  const [saidaFim, setSaidaFim] = useState(hojeISO());
+  const [fichaId, setFichaId] = useState<number | null>(null);
+
+  const params = { ...f, judicializada: f.judicializada || undefined };
+  const opcoes = useApi<any>("/fila/opcoes");
+  const resumo = useApi<any>(aba === "geral" || aba === "especialidades" ? "/fila/resumo" : null, params);
+  const pacientes = useApi<any>(aba === "pacientes" ? "/fila/pacientes" : null, { ...params, pagina, por_pagina: 25 });
+  const saidas = useApi<any>(aba === "saidas" ? "/fila/saidas" : null, { ...params, inicio: saidaIni, fim: saidaFim, pagina });
+
+  const muda = (k: keyof typeof f, v: any) => {
+    setF({ ...f, [k]: v });
+    setPagina(1);
+  };
+  const ativos = Object.entries(f).filter(([k, v]) => k !== "recorte" && (Array.isArray(v) ? v.length : v)).length;
+  const r = resumo.dados;
+  const o = opcoes.dados ?? {};
+
+  async function exportar() {
+    const d = await api<any>("/fila/pacientes", { params: { ...params, por_pagina: 200, pagina: 1 } });
+    let itens = d.itens;
+    for (let p = 2; p <= d.paginas; p++) itens = itens.concat((await api<any>("/fila/pacientes", { params: { ...params, por_pagina: 200, pagina: p } })).itens);
+    baixarCsv(`fila-cirurgica-${f.recorte}.csv`, itens);
+  }
+
+  return (
+    <>
+      <Cabecalho
+        titulo="Fila Cirúrgica"
+        sub={<>Recorte em {data(f.recorte)} · {ativos ? `${ativos} filtro(s) aplicado(s)` : "todos os filtros"}</>}
+        acoes={
+          <>
+            <button onClick={() => window.print()}>Imprimir / PDF</button>
+            {ativos > 0 && <button onClick={() => setF({ ...FILTROS_VAZIOS, recorte: f.recorte })}>Limpar filtros</button>}
+            <button className={verFiltros ? "ativo" : ""} onClick={() => setVerFiltros(!verFiltros)}>Filtros {ativos ? `(${ativos})` : ""}</button>
+          </>
+        }
+      />
+      <Abas<Aba>
+        abas={[["geral", "Visão geral"], ["especialidades", "Especialidades e procedimentos"], ["pacientes", "Pacientes em fila"], ["saidas", "Saídas"]]}
+        ativa={aba}
+        onChange={(a) => { setAba(a); setPagina(1); }}
+      />
+      {verFiltros && (
+        <div className="filtros">
+          <Campo rotulo="Recorte da fila"><input type="date" value={f.recorte} onChange={(e) => muda("recorte", e.target.value)} /></Campo>
+          <Multi rotulo="Especialidade" opcoes={o.especialidade ?? []} valor={f.especialidade} onChange={(v) => muda("especialidade", v)} />
+          <Multi rotulo="Status" opcoes={o.situacao ?? []} valor={f.situacao} onChange={(v) => muda("situacao", v)} />
+          <Multi rotulo="Ano de entrada" opcoes={(o.ano_entrada ?? []).map(String)} valor={f.ano_entrada} onChange={(v) => muda("ano_entrada", v)} />
+          <Multi rotulo="Procedimento" opcoes={o.procedimento ?? []} valor={f.procedimento} onChange={(v) => muda("procedimento", v)} />
+          <Multi rotulo="Prioridade" opcoes={o.prioridade ?? []} valor={f.prioridade} onChange={(v) => muda("prioridade", v)} />
+          <Multi rotulo="Complexidade" opcoes={o.complexidade ?? []} valor={f.complexidade} onChange={(v) => muda("complexidade", v)} />
+          <Multi rotulo="Sexo" opcoes={o.sexo ?? []} valor={f.sexo} onChange={(v) => muda("sexo", v)} />
+          <Campo rotulo="Judicializado">
+            <select value={f.judicializada} onChange={(e) => muda("judicializada", e.target.value)}>
+              <option value="">Todos</option><option value="true">Sim</option><option value="false">Não</option>
+            </select>
+          </Campo>
+          <Campo rotulo="CID"><input placeholder="Ex.: K80" value={f.cid} onChange={(e) => muda("cid", e.target.value)} /></Campo>
+          <Campo rotulo="Paciente"><input placeholder="Nome, prontuário ou CNS" value={f.busca} onChange={(e) => muda("busca", e.target.value)} /></Campo>
+        </div>
+      )}
+
+      {aba === "geral" && (
+        <Estado carregando={resumo.carregando} erro={resumo.erro} vazio={r && r.total === 0 && !ativos}>
+          {r && (
+            <>
+              <div className="grade-kpi">
+                <Kpi tom="destaque" rotulo="Pacientes em fila" valor={int(r.total)} detalhe={`Cirurgia ${int(r.aguardando_cirurgia)} · Melhora clínica ${int(r.aguardando_melhora)}`} />
+                <Kpi tom="alerta" rotulo={`Entradas até ${r.entradas_antigas.ate_ano}`} valor={int(r.entradas_antigas.total)} detalhe={`${pct(r.total ? (100 * r.entradas_antigas.total) / r.total : null)} da fila`} />
+                <Kpi rotulo="Mediana de espera" valor={<>{int(r.mediana_espera_dias)} <small>dias</small></>} detalhe="Tempo em fila no recorte" />
+                <Kpi rotulo="Pacientes até 18 anos" valor={int(r.ate_18_anos)} detalhe={`${pct(r.total ? (100 * r.ate_18_anos) / r.total : null)} da fila`} />
+                <Kpi rotulo="Judicializados" valor={int(r.judicializados)} />
+                <Kpi rotulo="Especialidades" valor={int(r.especialidades)} detalhe="Com pacientes no recorte" />
+              </div>
+              <div className="grade-2">
+                <Card titulo="Evolução da fila" subtitulo="Pacientes em fila no fim de cada mês">
+                  <GraficoLinha dados={r.evolucao} x="mes" rotuloX={mes} series={[{ chave: "total", nome: "Em fila" }]} />
+                </Card>
+                <Card titulo="Fluxo da fila" subtitulo="Entradas e saídas por mês">
+                  <GraficoBarras dados={r.fluxo} x="mes" rotuloX={mes} series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#E0A030" }]} />
+                </Card>
+                <Card titulo="Distribuição do tempo de espera">
+                  <GraficoBarras dados={r.faixas_espera} x="faixa" series={[{ chave: "total", nome: "Pacientes" }]} />
+                </Card>
+                <Card titulo="Prioridade e sexo">
+                  <div className="grade-2 sem-margem">
+                    <GraficoRosca dados={objParaLista(r.prioridade)} altura={220} />
+                    <GraficoRosca dados={objParaLista(r.sexo)} altura={220} />
+                  </div>
+                </Card>
+              </div>
+            </>
+          )}
+        </Estado>
+      )}
+
+      {aba === "especialidades" && (
+        <Estado carregando={resumo.carregando} erro={resumo.erro}>
+          {r && (
+            <div className="grade-2">
+              <Card titulo="Pacientes por especialidade" subtitulo="Clique para filtrar · mediana de espera ao lado">
+                <Barras itens={r.por_especialidade.map((e: any) => ({
+                  rotulo: e.especialidade, valor: e.total, extra: <small className="muted"> · {int(e.mediana_dias)} d</small>,
+                  onClick: () => muda("especialidade", [e.especialidade]),
+                }))} />
+              </Card>
+              <Card titulo="Procedimentos mais demandados">
+                <Barras itens={r.procedimentos.map((p: any) => ({ rotulo: p.procedimento, valor: p.total }))} />
+              </Card>
+              <Card titulo="Especialidades por ano de entrada" subtitulo="Clique numa célula para ver os pacientes" className="largura-total">
+                <div className="tabela-rolagem">
+                  <table className="tabela matriz">
+                    <thead><tr><th>Especialidade</th>{r.matriz_especialidade_ano.anos.map((a: number) => <th key={a}>{a}</th>)}</tr></thead>
+                    <tbody>
+                      {r.matriz_especialidade_ano.linhas.map((l: any) => (
+                        <tr key={l.especialidade}>
+                          <td>{l.especialidade}</td>
+                          {r.matriz_especialidade_ano.anos.map((a: number) => {
+                            const v = l.valores[a] ?? 0;
+                            return (
+                              <td key={a} className={v ? "celula-clicavel" : "muted"} style={{ background: v ? `rgba(15,157,138,${Math.min(0.08 + v / 60, 0.6)})` : undefined }}
+                                onClick={() => v && (setF({ ...f, especialidade: [l.especialidade], ano_entrada: [String(a)] }), setAba("pacientes"))}>
+                                {v || "·"}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            </div>
+          )}
+        </Estado>
+      )}
+
+      {aba === "pacientes" && (
+        <Card titulo="Pacientes em fila" subtitulo="Ordenados por data de entrada. Clique na linha para abrir a ficha."
+          acoes={<button onClick={exportar}>Exportar CSV</button>}>
+          <Estado carregando={pacientes.carregando} erro={pacientes.erro}>
+            {pacientes.dados && (
+              <>
+                <div className="tabela-rolagem">
+                  <table className="tabela clicavel">
+                    <thead><tr><th>Ordem</th><th>Paciente</th><th>CNS</th><th>Idade</th><th>Sexo</th><th>Procedimento</th><th>Especialidade</th><th>Entrada</th><th>Espera</th><th>CID</th><th>Prioridade</th><th>Status</th><th>Obs.</th></tr></thead>
+                    <tbody>
+                      {pacientes.dados.itens.map((p: any) => (
+                        <tr key={p.id} onClick={() => setFichaId(p.id)}>
+                          <td>{p.ordem ?? "—"}</td>
+                          <td><b>{p.nome}</b>{p.judicializada && <Chip tom="perigo">Judicial</Chip>}</td>
+                          <td className="mono">{p.cns ?? "—"}</td>
+                          <td>{p.idade ?? "—"}</td>
+                          <td>{p.sexo?.[0] ?? "—"}</td>
+                          <td className="trunc" title={p.procedimento}>{p.procedimento}</td>
+                          <td>{p.especialidade}</td>
+                          <td>{data(p.data_entrada)}</td>
+                          <td><Chip tom={p.espera_dias > 365 ? "perigo" : p.espera_dias > 180 ? "alerta" : "neutro"}>{int(p.espera_dias)} d</Chip></td>
+                          <td>{p.cid}</td>
+                          <td><Chip tom={tomPrioridade(p.prioridade)}>{p.prioridade ?? "—"}</Chip></td>
+                          <td>{p.situacao === "melhora_clinica" ? "Melhora clínica" : "Aguardando cirurgia"}</td>
+                          <td>{p.observacoes ? <Chip tom="info">{p.observacoes}</Chip> : ""}</td>
+                        </tr>
+                      ))}
+                      {pacientes.dados.itens.length === 0 && <tr><td colSpan={13} className="vazio">Nenhum paciente com estes filtros.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+                <Paginador {...pacientes.dados} onChange={setPagina} />
+              </>
+            )}
+          </Estado>
+        </Card>
+      )}
+
+      {aba === "saidas" && (
+        <>
+          <div className="filtros filtros-inline">
+            <Campo rotulo="Saídas de"><input type="date" value={saidaIni} onChange={(e) => setSaidaIni(e.target.value)} /></Campo>
+            <Campo rotulo="até"><input type="date" value={saidaFim} onChange={(e) => setSaidaFim(e.target.value)} /></Campo>
+          </div>
+          <Estado carregando={saidas.carregando} erro={saidas.erro}>
+            {saidas.dados && (
+              <>
+                <div className="grade-kpi">
+                  <Kpi tom="destaque" rotulo="Saídas no período" valor={int(saidas.dados.total)} />
+                  <Kpi tom="ok" rotulo="Cirurgias realizadas" valor={int(saidas.dados.cirurgias_realizadas)} />
+                  <Kpi rotulo="Outros encerramentos" valor={int(saidas.dados.outros_encerramentos)} />
+                  <Kpi rotulo="Tempo médio até a cirurgia" valor={<>{int(saidas.dados.tempo_medio_ate_cirurgia_dias)} <small>dias</small></>} />
+                </div>
+                <div className="grade-2">
+                  <Card titulo="Saídas por mês"><GraficoBarras dados={saidas.dados.por_mes} x="mes" rotuloX={mes} series={[{ chave: "total", nome: "Saídas" }]} /></Card>
+                  <Card titulo="Motivos de saída"><Barras itens={objParaLista(saidas.dados.por_motivo).map((x) => ({ rotulo: x.nome, valor: x.valor }))} /></Card>
+                </div>
+                <Card titulo="Pacientes que saíram da fila">
+                  <div className="tabela-rolagem">
+                    <table className="tabela clicavel">
+                      <thead><tr><th>Paciente</th><th>Sexo</th><th>Especialidade</th><th>Procedimento</th><th>Entrada</th><th>Saída</th><th>Motivo</th></tr></thead>
+                      <tbody>
+                        {saidas.dados.lista.itens.map((s: any) => (
+                          <tr key={s.id} onClick={() => setFichaId(s.id)}>
+                            <td><b>{s.nome}</b></td><td>{s.sexo?.[0]}</td><td>{s.especialidade}</td>
+                            <td className="trunc" title={s.procedimento}>{s.procedimento}</td>
+                            <td>{data(s.data_entrada)}</td><td>{data(s.data_saida)}</td><td>{s.motivo}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Paginador {...saidas.dados.lista} onChange={setPagina} />
+                </Card>
+              </>
+            )}
+          </Estado>
+        </>
+      )}
+
+      <FichaPaciente id={fichaId} onFechar={() => setFichaId(null)} podeEscrever={podeObservar(usuario?.perfil)} />
+    </>
+  );
+}
+
+function FichaPaciente({ id, onFechar, podeEscrever }: { id: number | null; onFechar: () => void; podeEscrever: boolean }) {
+  const ficha = useApi<any>(id ? `/fila/${id}` : null);
+  const [texto, setTexto] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const p = ficha.dados;
+
+  async function salvar() {
+    if (!texto.trim() || !id) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      await api(`/fila/${id}/observacoes`, { method: "POST", body: JSON.stringify({ texto }) });
+      setTexto("");
+      ficha.recarregar();
+    } catch (e: any) {
+      setErro(e.message);
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <Gaveta aberta={id !== null} titulo="Ficha do paciente" onFechar={onFechar}>
+      <Estado carregando={ficha.carregando} erro={ficha.erro}>
+        {p && (
+          <>
+            <div className="ficha-topo">
+              <div>
+                <h3>{p.nome}</h3>
+                <div className="muted">{p.especialidade} · {p.procedimento}</div>
+              </div>
+              <Chip tom={p.situacao === "encerrado" ? "neutro" : p.situacao === "melhora_clinica" ? "alerta" : "info"}>
+                {p.situacao === "encerrado" ? p.motivo_saida : p.situacao === "melhora_clinica" ? "Aguardando melhora clínica" : "Aguardando cirurgia"}
+              </Chip>
+            </div>
+            <div className="grade-2 sem-margem">
+              <Kpi tom="destaque" rotulo="Espera" valor={<>{int(p.espera_dias)} <small>dias</small></>} />
+              <Kpi rotulo="Ordem na fila" valor={p.ordem_fila ?? "—"} />
+            </div>
+            {!p.presente_ultima_importacao && <div className="aviso">Este registro não veio na última planilha da fila.</div>}
+            <h4>Solicitação</h4>
+            <Detalhe itens={[
+              ["Entrada na fila", data(p.data_entrada)], ["Código SIGTAP", p.cod_procedimento], ["Lateralidade", p.lateralidade],
+              ["CID", `${p.cid ?? ""} ${p.cid_descricao ? "· " + p.cid_descricao : ""}`], ["Prioridade", p.prioridade],
+              ["Complexidade", p.complexidade], ["Risco cirúrgico", p.risco_cirurgico], ["Judicializado", p.judicializada ? "Sim" : "Não"],
+              ["Regulação", `${p.regulacao ?? "—"} ${p.codigo_regulacao ?? ""}`], ["Médico solicitante", p.medico_solicitante],
+              ["Status no SMSRio", p.status], ["Data de saída", data(p.data_saida)],
+            ]} />
+            <h4>Identificação e contato</h4>
+            <Detalhe itens={[["CNS", p.cns], ["Prontuário", p.prontuario], ["Idade", p.idade !== null ? `${p.idade} anos` : null], ["Sexo", p.sexo],
+              ["Telefone", p.telefones], ["Município", p.municipio], ["Bairro", p.bairro]]} />
+            {p.historico.length > 1 && (
+              <>
+                <h4>Histórico de status</h4>
+                <ul className="linha-tempo">
+                  {p.historico.map((h: any, i: number) => <li key={i}><b>{data(h.data)}</b> {h.para}</li>)}
+                </ul>
+              </>
+            )}
+            <h4>Observações</h4>
+            {podeEscrever && (
+              <div className="nova-obs">
+                <textarea maxLength={4000} placeholder="Registrar contato, pendência, orientação…" value={texto} onChange={(e) => setTexto(e.target.value)} />
+                {erro && <div className="aviso aviso-erro">{erro}</div>}
+                <button className="primario" disabled={salvando || !texto.trim()} onClick={salvar}>{salvando ? "Salvando…" : "Salvar observação"}</button>
+              </div>
+            )}
+            {p.observacoes.length === 0 && <p className="muted">Nenhuma observação neste registro.</p>}
+            {[...p.observacoes].reverse().map((o: any) => (
+              <div key={o.id} className="obs">
+                <div>{o.texto}</div>
+                <small className="muted">{o.autor} · {dataHora(o.criado_em)}</small>
+              </div>
+            ))}
+          </>
+        )}
+      </Estado>
+    </Gaveta>
+  );
+}
