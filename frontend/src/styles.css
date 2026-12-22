@@ -325,3 +325,18 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .detalhes > div { display: contents; }
 .tabela td b { white-space: nowrap; margin-right: 6px; }
 .campo input, .campo select, .multi-botao { height: 36px; }
+
+/* Visualizar casos e faixas de espera */
+.kpi-acao { background: none; border: 0; padding: 0; margin-top: 6px; color: var(--azul-2); font-size: 12px; font-weight: 600; cursor: pointer; }
+.kpi-acao:hover { text-decoration: underline; }
+.faixas { display: flex; flex-direction: column; gap: 14px; padding: 6px 0; }
+.faixa-linha { display: grid; grid-template-columns: 140px 1fr 110px; gap: 12px; align-items: center; font-size: 13px; border-radius: 6px; }
+.faixa-linha.clicavel { cursor: pointer; }
+.faixa-linha.clicavel:hover { background: var(--fundo); }
+.faixa-linha .barra-trilho { height: 12px; }
+.faixa-valor { text-align: right; font-variant-numeric: tabular-nums; }
+.barra-preench.tom-ok { background: var(--ok); }
+.barra-preench.tom-info { background: var(--info); }
+.barra-preench.tom-alerta { background: #c79a4b; }
+.barra-preench.tom-perigo { background: var(--perigo); }
+.filtro-ativo { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--verde-claro); color: var(--azul); font-size: 12px; }

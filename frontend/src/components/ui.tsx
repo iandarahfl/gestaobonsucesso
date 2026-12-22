@@ -8,7 +8,9 @@ export function Kpi({
   variacao,
   inverter,
   dica,
+  acao,
 }: {
+  acao?: { texto?: string; onClick: () => void };
   rotulo: string;
   valor: ReactNode;
   detalhe?: ReactNode;
@@ -23,6 +25,7 @@ export function Kpi({
       <div className="kpi-rotulo">{rotulo}</div>
       <div className="kpi-valor">{valor}</div>
       {detalhe && <div className="kpi-detalhe">{detalhe}</div>}
+      {acao && <button type="button" className="kpi-acao" onClick={acao.onClick}>{acao.texto ?? "Visualizar casos"} ↗</button>}
       {variacao !== null && variacao !== undefined && (
         <div className={`kpi-var ${bom ? "var-bom" : "var-ruim"}`}>
           {variacao > 0 ? "▲" : variacao < 0 ? "▼" : "■"} {Math.abs(variacao).toLocaleString("pt-BR")}% vs. período anterior
@@ -214,4 +217,24 @@ export function baixarCsv(nome: string, linhas: Record<string, any>[]) {
   a.download = nome;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** Barras de faixas de espera com cor de gravidade e percentual. */
+export function FaixasEspera({ faixas, onClick }: {
+  faixas: { faixa: string; total: number; tom: string; min: number; max: number | null }[];
+  onClick?: (f: { min: number; max: number | null }) => void;
+}) {
+  const total = faixas.reduce((a, f) => a + f.total, 0) || 1;
+  const maior = Math.max(1, ...faixas.map((f) => f.total));
+  return (
+    <div className="faixas">
+      {faixas.map((f) => (
+        <div key={f.faixa} className={`faixa-linha ${onClick ? "clicavel" : ""}`} onClick={() => onClick?.(f)} title={onClick ? "Ver pacientes desta faixa" : undefined}>
+          <span className="faixa-rotulo">{f.faixa}</span>
+          <span className="barra-trilho"><span className={`barra-preench tom-${f.tom}`} style={{ width: `${(100 * f.total) / maior}%` }} /></span>
+          <span className="faixa-valor"><b>{f.total.toLocaleString("pt-BR")}</b> <span className="muted">({Math.round((100 * f.total) / total)}%)</span></span>
+        </div>
+      ))}
+    </div>
+  );
 }

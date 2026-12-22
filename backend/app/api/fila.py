@@ -16,8 +16,9 @@ from .util import fim_do_mes, meses_ate, pagina
 
 router = APIRouter(prefix="/api/fila", tags=["fila cirúrgica"])
 
-FAIXAS_ESPERA = [("Até 30 dias", 0, 30), ("31 a 180 dias", 31, 180), ("181 a 365 dias", 181, 365),
-                 ("1 a 2 anos", 366, 730), ("Mais de 2 anos", 731, 10**6)]
+# Faixas de espera (dias) com a gravidade usada nas cores da tela.
+FAIXAS_ESPERA = [("Até 90 dias", 0, 90, "ok"), ("91 a 180 dias", 91, 180, "info"),
+                 ("181 a 365 dias", 181, 365, "alerta"), ("Acima de 365 dias", 366, None, "perigo")]
 
 
 class Filtros:
@@ -34,11 +35,15 @@ class Filtros:
         judicializada: bool | None = None,
         cid: str | None = None,
         busca: str | None = None,
+        idade_max: int | None = None,
+        espera_min: int | None = None,
+        espera_max: int | None = None,
     ):
         self.recorte = recorte or date.today()
         self.especialidade, self.procedimento, self.situacao = especialidade, procedimento, situacao
         self.prioridade, self.complexidade, self.sexo, self.ano_entrada = prioridade, complexidade, sexo, ano_entrada
         self.judicializada, self.cid, self.busca = judicializada, cid, busca
+        self.idade_max, self.espera_min, self.espera_max = idade_max, espera_min, espera_max
 
     def aplicar(self, q):
         F = m.FilaCirurgica
@@ -83,6 +88,12 @@ def _filtrar_fila(regs: list[m.FilaCirurgica], f: Filtros) -> list[m.FilaCirurgi
         out = [r for r in out if r.situacao in f.situacao]
     if f.ano_entrada:
         out = [r for r in out if r.data_entrada.year in f.ano_entrada]
+    if f.espera_min is not None:
+        out = [r for r in out if _espera(r, d) >= f.espera_min]
+    if f.espera_max is not None:
+        out = [r for r in out if _espera(r, d) <= f.espera_max]
+    if f.idade_max is not None:
+        out = [r for r in out if (i := _idade(r.data_nascimento, d)) is not None and i <= f.idade_max]
     return out
 
 
@@ -152,7 +163,9 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
         "especialidades": len(por_esp),
         "evolucao": evolucao,
         "fluxo": [{"mes": k, **fluxo[k]} for k in sorted(meses)],
-        "faixas_espera": [{"faixa": n, "total": sum(1 for e in esperas if a <= e <= b)} for n, a, b in FAIXAS_ESPERA],
+        "faixas_espera": [{"faixa": n, "min": a, "max": b, "tom": tom,
+                           "total": sum(1 for e in esperas if e >= a and (b is None or e <= b))}
+                          for n, a, b, tom in FAIXAS_ESPERA],
         "por_especialidade": sorted(
             [{"especialidade": k, "total": len(v), "mediana_dias": round(median(v))} for k, v in por_esp.items()],
             key=lambda x: -x["total"]),

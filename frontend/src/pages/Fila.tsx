@@ -3,7 +3,7 @@ import { api, podeObservar } from "../api";
 import { useAuth } from "../auth";
 import { GraficoBarras, GraficoLinha, GraficoRosca, objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
-import { Abas, Barras, Campo, Card, Chip, Detalhe, Estado, Gaveta, Kpi, Multi, Paginador, baixarCsv } from "../components/ui";
+import { Abas, Barras, Campo, Card, Chip, Detalhe, Estado, FaixasEspera, Gaveta, Kpi, Multi, Paginador, baixarCsv } from "../components/ui";
 import { data, dataHora, diasAtrasISO, hojeISO, int, mes, pct } from "../fmt";
 import { useApi } from "../hooks";
 
@@ -21,6 +21,15 @@ const FILTROS_VAZIOS = {
   judicializada: "",
   cid: "",
   busca: "",
+  idade_max: "",
+  espera_min: "",
+  espera_max: "",
+};
+
+const ROTULO_ATALHO: Record<string, (v: string) => string> = {
+  idade_max: (v) => `até ${v} anos`,
+  espera_min: (v) => `espera a partir de ${v} dias`,
+  espera_max: (v) => `espera até ${v} dias`,
 };
 
 const tomPrioridade = (p?: string) => (p === "VERMELHO" ? "perigo" : p === "AMARELO" ? "alerta" : p === "VERDE" ? "ok" : "neutro");
@@ -34,6 +43,8 @@ export default function Fila() {
   const [saidaIni, setSaidaIni] = useState(diasAtrasISO(180));
   const [saidaFim, setSaidaFim] = useState(hojeISO());
   const [fichaId, setFichaId] = useState<number | null>(null);
+  const [meses, setMeses] = useState(6);
+  const [todasEsp, setTodasEsp] = useState(false);
 
   const params = { ...f, judicializada: f.judicializada || undefined };
   const opcoes = useApi<any>("/fila/opcoes");
@@ -45,6 +56,13 @@ export default function Fila() {
     setF({ ...f, [k]: v });
     setPagina(1);
   };
+  /** "Visualizar casos": aplica o filtro e abre a lista de pacientes. */
+  const verCasos = (extra: Partial<typeof f>) => {
+    setF({ ...f, ...extra });
+    setPagina(1);
+    setAba("pacientes");
+  };
+  const atalhos = (["idade_max", "espera_min", "espera_max"] as const).filter((k) => f[k] !== "");
   const ativos = Object.entries(f).filter(([k, v]) => k !== "recorte" && (Array.isArray(v) ? v.length : v)).length;
   const r = resumo.dados;
   const o = opcoes.dados ?? {};
@@ -100,23 +118,34 @@ export default function Fila() {
             <>
               <div className="grade-kpi">
                 <Kpi tom="destaque" rotulo="Pacientes em fila" valor={int(r.total)} detalhe={`Cirurgia ${int(r.aguardando_cirurgia)} · Melhora clínica ${int(r.aguardando_melhora)}`} />
-                <Kpi tom="alerta" rotulo={`Entradas até ${r.entradas_antigas.ate_ano}`} valor={int(r.entradas_antigas.total)} detalhe={`${pct(r.total ? (100 * r.entradas_antigas.total) / r.total : null)} da fila`} />
+                <Kpi tom="alerta" rotulo={`Entradas até ${r.entradas_antigas.ate_ano}`} valor={int(r.entradas_antigas.total)} detalhe={`${pct(r.total ? (100 * r.entradas_antigas.total) / r.total : null)} da fila`}
+                  acao={r.entradas_antigas.total ? { onClick: () => verCasos({ ano_entrada: (o.ano_entrada ?? []).filter((a: number) => a <= r.entradas_antigas.ate_ano).map(String) }) } : undefined} />
                 <Kpi rotulo="Mediana de espera" valor={<>{int(r.mediana_espera_dias)} <small>dias</small></>} detalhe="Tempo em fila no recorte" />
-                <Kpi rotulo="Pacientes até 18 anos" valor={int(r.ate_18_anos)} detalhe={`${pct(r.total ? (100 * r.ate_18_anos) / r.total : null)} da fila`} />
-                <Kpi rotulo="Judicializados" valor={int(r.judicializados)} />
+                <Kpi rotulo="Pacientes até 18 anos" valor={int(r.ate_18_anos)} detalhe={`${pct(r.total ? (100 * r.ate_18_anos) / r.total : null)} da fila`}
+                  acao={r.ate_18_anos ? { onClick: () => verCasos({ idade_max: "18" }) } : undefined} />
+                <Kpi rotulo="Judicializados" valor={int(r.judicializados)} acao={r.judicializados ? { onClick: () => verCasos({ judicializada: "true" }) } : undefined} />
                 <Kpi rotulo="Especialidades" valor={int(r.especialidades)} detalhe="Com pacientes no recorte" />
               </div>
               <div className="grade-2">
-                <Card titulo="Evolução da fila" subtitulo="Pacientes em fila no fim de cada mês">
-                  <GraficoLinha dados={r.evolucao} x="mes" rotuloX={mes} series={[{ chave: "total", nome: "Em fila" }]} />
+                <Card titulo="Evolução da fila" subtitulo="Pacientes em fila no fim de cada mês · * mês em andamento"
+                  acoes={<select value={meses} onChange={(e) => setMeses(Number(e.target.value))} aria-label="Período"><option value={6}>6 meses</option><option value={12}>12 meses</option></select>}>
+                  <GraficoLinha dados={r.evolucao.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo series={[{ chave: "total", nome: "Em fila" }]} />
                 </Card>
-                <Card titulo="Fluxo da fila" subtitulo="Entradas e saídas por mês">
-                  <GraficoBarras dados={r.fluxo} x="mes" rotuloX={mes} series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#C79A4B" }]} />
+                <Card titulo="Fluxo da fila" subtitulo="Entradas e saídas (encerramentos) por mês · * mês em andamento">
+                  <GraficoBarras dados={r.fluxo.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#C79A4B" }]} />
                 </Card>
-                <Card titulo="Distribuição do tempo de espera">
-                  <GraficoBarras dados={r.faixas_espera} x="faixa" series={[{ chave: "total", nome: "Pacientes" }]} />
+                <Card titulo="Especialidades com maior fila" subtitulo="Pacientes e participação na fila · clique para filtrar"
+                  acoes={r.por_especialidade.length > 8 && <button className="link" onClick={() => setTodasEsp(!todasEsp)}>{todasEsp ? "Menos linhas" : "Mais linhas"}</button>}>
+                  <Barras itens={(todasEsp ? r.por_especialidade : r.por_especialidade.slice(0, 8)).map((e: any) => ({
+                    rotulo: e.especialidade, valor: e.total,
+                    extra: <small className="muted"> ({Math.round((100 * e.total) / (r.total || 1))}%)</small>,
+                    onClick: () => muda("especialidade", [e.especialidade]),
+                  }))} />
                 </Card>
-                <Card titulo="Prioridade e sexo">
+                <Card titulo="Distribuição do tempo de espera" subtitulo="Pacientes em fila por tempo de espera · clique para ver os casos">
+                  <FaixasEspera faixas={r.faixas_espera} onClick={(x) => verCasos({ espera_min: String(x.min), espera_max: x.max === null ? "" : String(x.max) })} />
+                </Card>
+                <Card titulo="Prioridade e sexo" className="largura-total">
                   <div className="grade-2 sem-margem">
                     <GraficoRosca dados={objParaLista(r.prioridade)} altura={220} />
                     <GraficoRosca dados={objParaLista(r.sexo)} altura={220} />
@@ -170,7 +199,12 @@ export default function Fila() {
       )}
 
       {aba === "pacientes" && (
-        <Card titulo="Pacientes em fila" subtitulo="Ordenados por data de entrada. Clique na linha para abrir a ficha."
+        <Card titulo="Pacientes em fila"
+          subtitulo={<>Ordenados por data de entrada. Clique na linha para abrir a ficha.
+            {ativos > 0 && <span className="filtro-ativo"> Filtro aplicado: {[
+              ...f.especialidade, ...(f.ano_entrada.length ? [`entrada em ${f.ano_entrada.join(", ")}`] : []),
+              ...(f.judicializada === "true" ? ["judicializados"] : []), ...atalhos.map((k) => ROTULO_ATALHO[k](f[k])),
+            ].join(" · ") || `${ativos} filtro(s)`} · <button className="link" onClick={() => setF({ ...FILTROS_VAZIOS, recorte: f.recorte })}>limpar</button></span>}</>}
           acoes={<button onClick={exportar}>Exportar CSV</button>}>
           <Estado carregando={pacientes.carregando} erro={pacientes.erro}>
             {pacientes.dados && (

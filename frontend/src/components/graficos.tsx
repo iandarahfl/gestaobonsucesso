@@ -3,11 +3,13 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Legend,
   Line,
   LineChart,
   Pie,
   PieChart,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -17,9 +19,20 @@ import {
 export const CORES = ["#3D5950", "#8DB3A3", "#C79A4B", "#B0453A", "#4F6F8F", "#7B6A9E", "#9AA5A1", "#5E8C6A"];
 
 const eixo = { fontSize: 12, fill: "#5E6E69" };
+/** Marca o último ponto (mês em andamento) com asterisco no eixo. */
+function rotuloParcial(rotuloX: ((v: any) => string) | undefined, dados: any[], x: string, parcial?: boolean) {
+  const ultimo = dados.length ? dados[dados.length - 1][x] : undefined;
+  return (v: any) => {
+    const t = rotuloX ? rotuloX(v) : String(v);
+    return parcial && v === ultimo ? `${t}*` : t;
+  };
+}
+
 const fmt = (v: any) => (typeof v === "number" ? v.toLocaleString("pt-BR") : v);
 
-export function GraficoLinha({ dados, x, series, altura = 260, rotuloX }: {
+export function GraficoLinha({ dados, x, series, altura = 260, rotuloX, rotulos, parcialUltimo }: {
+  rotulos?: boolean;
+  parcialUltimo?: boolean;
   dados: any[];
   x: string;
   series: { chave: string; nome: string; cor?: string }[];
@@ -28,21 +41,26 @@ export function GraficoLinha({ dados, x, series, altura = 260, rotuloX }: {
 }) {
   return (
     <ResponsiveContainer width="100%" height={altura}>
-      <LineChart data={dados} margin={{ top: 10, right: 16, bottom: 0, left: -8 }}>
+      <LineChart data={dados} margin={{ top: rotulos ? 24 : 10, right: 16, bottom: 0, left: -8 }}>
         <CartesianGrid stroke="#E5EBE8" vertical={false} />
-        <XAxis dataKey={x} tick={eixo} tickFormatter={rotuloX} tickLine={false} axisLine={false} />
+        {parcialUltimo && dados.length > 0 && <ReferenceArea x1={dados[dados.length - 1][x]} x2={dados[dados.length - 1][x]} fill="#C79A4B" fillOpacity={0.08} />}
+        <XAxis dataKey={x} tick={eixo} tickFormatter={rotuloParcial(rotuloX, dados, x, parcialUltimo)} tickLine={false} axisLine={false} padding={{ left: 16, right: 16 }} />
         <YAxis tick={eixo} tickLine={false} axisLine={false} tickFormatter={fmt} />
         <Tooltip formatter={fmt} labelFormatter={rotuloX} />
         {series.length > 1 && <Legend />}
         {series.map((s, i) => (
-          <Line key={s.chave} type="monotone" dataKey={s.chave} name={s.nome} stroke={s.cor ?? CORES[i]} strokeWidth={2.5} dot={{ r: 3 }} />
+          <Line key={s.chave} type="monotone" dataKey={s.chave} name={s.nome} stroke={s.cor ?? CORES[i]} strokeWidth={2.5} dot={{ r: 3 }}>
+            {rotulos && <LabelList dataKey={s.chave} position="top" formatter={fmt} style={{ fontSize: 11, fill: "#1F2D29", fontWeight: 600 }} />}
+          </Line>
         ))}
       </LineChart>
     </ResponsiveContainer>
   );
 }
 
-export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotuloX, horizontal }: {
+export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotuloX, horizontal, rotulos, parcialUltimo }: {
+  rotulos?: boolean;
+  parcialUltimo?: boolean;
   dados: any[];
   x: string;
   series: { chave: string; nome: string; cor?: string }[];
@@ -53,7 +71,7 @@ export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotul
 }) {
   return (
     <ResponsiveContainer width="100%" height={altura}>
-      <BarChart data={dados} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: 10, right: 16, bottom: 0, left: horizontal ? 40 : -8 }}>
+      <BarChart data={dados} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: rotulos ? 24 : 10, right: rotulos && horizontal ? 48 : 16, bottom: 0, left: horizontal ? 40 : -8 }}>
         <CartesianGrid stroke="#E5EBE8" vertical={!!horizontal} horizontal={!horizontal} />
         {horizontal ? (
           <>
@@ -62,14 +80,17 @@ export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotul
           </>
         ) : (
           <>
-            <XAxis dataKey={x} tick={eixo} tickFormatter={rotuloX} tickLine={false} axisLine={false} />
+            {parcialUltimo && dados.length > 0 && <ReferenceArea x1={dados[dados.length - 1][x]} x2={dados[dados.length - 1][x]} fill="#C79A4B" fillOpacity={0.1} />}
+            <XAxis dataKey={x} tick={eixo} tickFormatter={rotuloParcial(rotuloX, dados, x, parcialUltimo)} tickLine={false} axisLine={false} />
             <YAxis tick={eixo} tickLine={false} axisLine={false} tickFormatter={fmt} />
           </>
         )}
         <Tooltip formatter={fmt} labelFormatter={rotuloX} />
         {series.length > 1 && <Legend />}
         {series.map((s, i) => (
-          <Bar key={s.chave} dataKey={s.chave} name={s.nome} fill={s.cor ?? CORES[i]} stackId={empilhado ? "a" : undefined} radius={empilhado ? 0 : 4} />
+          <Bar key={s.chave} dataKey={s.chave} name={s.nome} fill={s.cor ?? CORES[i]} stackId={empilhado ? "a" : undefined} radius={empilhado ? 0 : 4}>
+            {rotulos && <LabelList dataKey={s.chave} position={horizontal ? "right" : "top"} formatter={fmt} style={{ fontSize: 11, fill: "#1F2D29", fontWeight: 600 }} />}
+          </Bar>
         ))}
       </BarChart>
     </ResponsiveContainer>

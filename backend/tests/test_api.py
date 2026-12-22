@@ -19,6 +19,10 @@ def test_telas(cliente):
     _carregar(cliente, h)
     r = cliente.get("/api/fila/resumo?recorte=2026-12-21", headers=h).json()
     assert r["total"] == 2 and r["judicializados"] == 1
+    faixas = cliente.get("/api/fila/resumo?recorte=2026-12-21", headers=h).json()["faixas_espera"]
+    assert [x["faixa"] for x in faixas][-1] == "Acima de 365 dias" and sum(x["total"] for x in faixas) == 2
+    assert cliente.get("/api/fila/pacientes?recorte=2026-12-21&idade_max=18", headers=h).json()["total"] == 1
+    assert cliente.get("/api/fila/pacientes?recorte=2026-12-21&espera_min=366", headers=h).json()["total"] == 2
     r = cliente.get("/api/fila/pacientes?recorte=2026-12-21&especialidade=CIRURGIA GERAL", headers=h).json()
     assert r["total"] == 1 and r["itens"][0]["nome"] == "MARIA TESTE"
     fid = r["itens"][0]["id"]
