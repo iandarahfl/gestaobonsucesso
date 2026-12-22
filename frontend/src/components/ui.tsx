@@ -242,7 +242,7 @@ export function Chip({ children, tom = "neutro" }: { children: ReactNode; tom?: 
   return <span className={`chip chip-${tom}`}>{children}</span>;
 }
 
-type ItemBarra = { rotulo: string; valor: number; detalhe?: string; sufixo?: string; extra?: ReactNode; onClick?: () => void };
+type ItemBarra = { rotulo: string; valor: number; detalhe?: string; sufixo?: string; tom?: string; extra?: ReactNode; onClick?: () => void };
 
 export function Barras({ itens, max, classe }: { itens: ItemBarra[]; max?: number; classe?: string }) {
   const m = max ?? Math.max(1, ...itens.map((i) => i.valor));
@@ -251,7 +251,7 @@ export function Barras({ itens, max, classe }: { itens: ItemBarra[]; max?: numbe
       {itens.map((i) => (
         <div key={i.rotulo} className={`barra-linha ${i.onClick ? "clicavel" : ""}`} onClick={i.onClick}>
           <span className="barra-rotulo" title={i.rotulo}>{i.rotulo}{i.detalhe && <small>{i.detalhe}</small>}</span>
-          <span className="barra-trilho"><span className="barra-preench" style={{ width: `${(100 * i.valor) / m}%` }} /></span>
+          <span className="barra-trilho"><span className={`barra-preench ${i.tom ? `tom-${i.tom}` : ""}`} style={{ width: `${(100 * i.valor) / m}%` }} /></span>
           <span className="barra-valor">{i.valor.toLocaleString("pt-BR")}{i.sufixo}{i.extra}</span>
         </div>
       ))}

@@ -423,3 +423,19 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .rodape-lista { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rodape-lista .paginador { flex: 1; }
 .rodape-lista select { margin-left: 6px; padding: 4px 8px; }
+
+/* Aba Saídas */
+.barra-periodo { align-items: flex-end; }
+.botoes-vista, .atalhos-periodo { display: flex; }
+.botoes-vista { margin-right: 12px; }
+.botoes-vista button, .atalhos-periodo button { border-radius: 0; margin-left: -1px; }
+.botoes-vista button:first-child, .atalhos-periodo button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+.botoes-vista button:last-child, .atalhos-periodo button:last-child { border-radius: 0 8px 8px 0; }
+.botoes-vista button.ativo, .atalhos-periodo button.ativo { background: var(--azul); border-color: var(--azul); color: #fff; position: relative; }
+.atalhos-periodo button { padding: 6px 10px; font-size: 12.5px; }
+.barras.tom-azul .barra-preench { background: var(--azul); }
+.barras.motivos .barra-preench.tom-ok { background: var(--azul); }
+.barras.motivos .barra-preench.tom-perigo { background: var(--perigo); }
+.barras.motivos .barra-preench.tom-alerta { background: #c79a4b; }
+.barras-valor-largo .barra-linha { grid-template-columns: minmax(150px, 40%) 1fr 170px; }
+.lista-fila .chip { white-space: nowrap; }

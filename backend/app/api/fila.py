@@ -250,37 +250,80 @@ def pacientes(
     return res
 
 
+ORDENACOES_SAIDA = {
+    "saida": lambda r: (r.data_saida, r.data_entrada),
+    "entrada": lambda r: (r.data_entrada, r.data_saida),
+    "espera": lambda r: ((r.data_saida - r.data_entrada).days, r.data_saida),
+    "especialidade": lambda r: (r.especialidade, r.data_saida),
+    "motivo": lambda r: (r.motivo_saida or "", r.data_saida),
+}
+
+
+def _operado(r: m.FilaCirurgica) -> bool:
+    return (r.motivo_saida or "").startswith("Cirurgia realizada")
+
+
 @router.get("/saidas")
 def saidas(
     inicio: date,
     fim: date,
     f: Filtros = Depends(),
     pagina_n: int = Query(1, alias="pagina", ge=1),
-    por_pagina: int = Query(25, ge=5, le=200),
+    por_pagina: int = Query(25, ge=5, le=10000),
+    ordenar: str = Query("saida", pattern="^(" + "|".join(ORDENACOES_SAIDA) + ")$"),
+    desc: bool = True,
     u: m.Usuario = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ):
     F = m.FilaCirurgica
     q = f.aplicar(select(F).where(F.situacao == "encerrado", F.data_saida >= inicio, F.data_saida <= fim))
     regs = list(db.scalars(q))
-    operados = [r for r in regs if (r.motivo_saida or "").startswith("Cirurgia realizada")]
+    if f.ano_entrada:
+        regs = [r for r in regs if r.data_entrada.year in f.ano_entrada]
+    operados = [r for r in regs if _operado(r)]
     tempos = [(r.data_saida - r.data_entrada).days for r in operados]
-    por_mes = Counter(f"{r.data_saida:%Y-%m}" for r in regs)
+
+    # Meses do período, inclusive os sem saídas, para o gráfico não pular meses.
+    meses, a, mm = [], inicio.year, inicio.month
+    while (a, mm) <= (fim.year, fim.month):
+        meses.append(f"{a}-{mm:02d}")
+        a, mm = (a + 1, 1) if mm == 12 else (a, mm + 1)
+    por_mes = {k: {"mes": k, "cirurgias": 0, "outros": 0, "total": 0} for k in meses}
+    por_esp = defaultdict(lambda: {"saidas": 0, "cirurgias": 0, "tempos": []})
+    for r in regs:
+        k, op = f"{r.data_saida:%Y-%m}", _operado(r)
+        if k in por_mes:
+            por_mes[k]["cirurgias" if op else "outros"] += 1
+            por_mes[k]["total"] += 1
+        e = por_esp[r.especialidade]
+        e["saidas"] += 1
+        if op:
+            e["cirurgias"] += 1
+            e["tempos"].append((r.data_saida - r.data_entrada).days)
+
     ident = ve_identificacao(u)
-    lista = sorted(regs, key=lambda r: r.data_saida, reverse=True)
+    lista = sorted(regs, key=ORDENACOES_SAIDA[ordenar], reverse=desc)
     return {
+        "inicio": inicio,
+        "fim": fim,
         "total": len(regs),
         "cirurgias_realizadas": len(operados),
         "outros_encerramentos": len(regs) - len(operados),
         "tempo_medio_ate_cirurgia_dias": round(sum(tempos) / len(tempos)) if tempos else None,
+        "tempo_mediano_ate_cirurgia_dias": round(median(tempos)) if tempos else None,
         "por_motivo": dict(Counter(r.motivo_saida for r in regs).most_common()),
-        "por_mes": [{"mes": k, "total": por_mes[k]} for k in sorted(por_mes)],
-        "por_especialidade": dict(Counter(r.especialidade for r in regs).most_common()),
+        "por_mes": list(por_mes.values()),
+        "por_especialidade": sorted(
+            [{"especialidade": k, "saidas": v["saidas"], "cirurgias": v["cirurgias"],
+              "media_dias": round(sum(v["tempos"]) / len(v["tempos"])) if v["tempos"] else None,
+              "mediana_dias": round(median(v["tempos"])) if v["tempos"] else None}
+             for k, v in por_esp.items()],
+            key=lambda x: -x["saidas"]),
         "lista": pagina(
             [{"id": r.id, "nome": r.nome if ident else mascarar_nome(r.nome), "sexo": r.sexo,
               "prontuario": r.prontuario if ident else None, "especialidade": r.especialidade,
               "procedimento": r.procedimento, "data_entrada": r.data_entrada, "data_saida": r.data_saida,
-              "motivo": r.motivo_saida} for r in lista],
+              "espera_dias": (r.data_saida - r.data_entrada).days, "motivo": r.motivo_saida} for r in lista],
             pagina_n, por_pagina),
     }
 

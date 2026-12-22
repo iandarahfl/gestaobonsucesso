@@ -4,7 +4,7 @@ import { useAuth } from "../auth";
 import { GraficoBarras, GraficoLinha, GraficoRosca, objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
 import { Abas, BarraDividida, Barras, Campo, Card, Chip, Detalhe, Estado, FaixasEspera, Gaveta, Info, Kpi, Multi, Paginador, Sparkline, baixarCsv } from "../components/ui";
-import { data, dataHora, diasAtrasISO, hojeISO, int, mes, pct } from "../fmt";
+import { data, dataHora, hojeISO, int, mes, pct } from "../fmt";
 import { useApi } from "../hooks";
 
 type Aba = "geral" | "especialidades" | "pacientes" | "saidas";
@@ -40,7 +40,7 @@ export default function Fila() {
   const [f, setF] = useState(FILTROS_VAZIOS);
   const [verFiltros, setVerFiltros] = useState(false);
   const [pagina, setPagina] = useState(1);
-  const [saidaIni, setSaidaIni] = useState(diasAtrasISO(180));
+  const [saidaIni, setSaidaIni] = useState(inicioMesesAtras(6));
   const [saidaFim, setSaidaFim] = useState(hojeISO());
   const [fichaId, setFichaId] = useState<number | null>(null);
   const [meses, setMeses] = useState(6);
@@ -55,7 +55,13 @@ export default function Fila() {
   const [ordem, setOrdem] = useState<{ campo: string; desc: boolean }>({ campo: "entrada", desc: false });
   const [porPagina, setPorPagina] = useState(25);
   const pacientes = useApi<any>(aba === "pacientes" ? "/fila/pacientes" : null, { ...params, pagina, por_pagina: porPagina, ordenar: ordem.campo, desc: ordem.desc });
-  const saidas = useApi<any>(aba === "saidas" ? "/fila/saidas" : null, { ...params, inicio: saidaIni, fim: saidaFim, pagina });
+  const [saidaVista, setSaidaVista] = useState<"analise" | "lista">("analise");
+  const [saidaOrdem, setSaidaOrdem] = useState<{ campo: string; desc: boolean }>({ campo: "saida", desc: true });
+  const [saidaPorPagina, setSaidaPorPagina] = useState(25);
+  const saidas = useApi<any>(aba === "saidas" ? "/fila/saidas" : null, {
+    ...params, inicio: saidaIni, fim: saidaFim, pagina, por_pagina: saidaVista === "lista" ? saidaPorPagina : 5,
+    ordenar: saidaOrdem.campo, desc: saidaOrdem.desc,
+  });
 
   const muda = (k: keyof typeof f, v: any) => {
     setF({ ...f, [k]: v });
@@ -79,6 +85,18 @@ export default function Fila() {
     for (let p = 2; p <= d.paginas; p++) itens = itens.concat((await api<any>("/fila/pacientes", { params: { ...lote, pagina: p } })).itens);
     baixarCsv(`fila-cirurgica-${f.recorte}.csv`, itens);
   }
+  async function exportarSaidas() {
+    const lote = { ...params, inicio: saidaIni, fim: saidaFim, por_pagina: 10000, ordenar: saidaOrdem.campo, desc: saidaOrdem.desc };
+    const d = await api<any>("/fila/saidas", { params: { ...lote, pagina: 1 } });
+    let itens = d.lista.itens;
+    for (let p = 2; p <= d.lista.paginas; p++) itens = itens.concat((await api<any>("/fila/saidas", { params: { ...lote, pagina: p } })).lista.itens);
+    baixarCsv(`saidas-fila-${saidaIni}-a-${saidaFim}.csv`, itens);
+  }
+  const ordenarSaidas = (campo: string) => {
+    setSaidaOrdem((o) => ({ campo, desc: o.campo === campo ? !o.desc : campo === "saida" || campo === "espera" }));
+    setPagina(1);
+  };
+  const periodo = (ini: string) => { setSaidaIni(ini); setSaidaFim(hojeISO()); setPagina(1); };
   const ordenarPor = (campo: string) => {
     setOrdem((o) => ({ campo, desc: o.campo === campo ? !o.desc : campo === "espera" || campo === "idade" }));
     setPagina(1);
@@ -300,42 +318,115 @@ export default function Fila() {
 
       {aba === "saidas" && (
         <>
-          <div className="filtros filtros-inline">
-            <Campo rotulo="Saídas de"><input type="date" value={saidaIni} onChange={(e) => setSaidaIni(e.target.value)} /></Campo>
-            <Campo rotulo="até"><input type="date" value={saidaFim} onChange={(e) => setSaidaFim(e.target.value)} /></Campo>
+          <div className="filtros filtros-inline barra-periodo">
+            <div className="botoes-vista">
+              <button className={saidaVista === "analise" ? "ativo" : ""} onClick={() => { setSaidaVista("analise"); setPagina(1); }}>Análise das saídas</button>
+              <button className={saidaVista === "lista" ? "ativo" : ""} onClick={() => { setSaidaVista("lista"); setPagina(1); }}>Listagem de saídas</button>
+            </div>
+            <Campo rotulo="Saídas de"><input type="date" value={saidaIni} onChange={(e) => { setSaidaIni(e.target.value); setPagina(1); }} /></Campo>
+            <Campo rotulo="até"><input type="date" value={saidaFim} onChange={(e) => { setSaidaFim(e.target.value); setPagina(1); }} /></Campo>
+            <div className="atalhos-periodo">
+              {(() => {
+                const ops: [string, string][] = [["Este mês", inicioMesesAtras(1)], ["3 meses", inicioMesesAtras(3)], ["6 meses", inicioMesesAtras(6)], ["12 meses", inicioMesesAtras(12)], ["Este ano", `${hojeISO().slice(0, 4)}-01-01`]];
+                const ativo = saidaFim === hojeISO() ? ops.findIndex(([, ini]) => ini === saidaIni) : -1;
+                return ops.map(([rot, ini], i) => <button key={rot} className={i === ativo ? "ativo" : ""} onClick={() => periodo(ini)}>{rot}</button>);
+              })()}
+            </div>
           </div>
           <Estado carregando={saidas.carregando} erro={saidas.erro}>
-            {saidas.dados && (
-              <>
-                <div className="grade-kpi">
-                  <Kpi tom="destaque" rotulo="Saídas no período" valor={int(saidas.dados.total)} />
-                  <Kpi tom="ok" rotulo="Cirurgias realizadas" valor={int(saidas.dados.cirurgias_realizadas)} />
-                  <Kpi rotulo="Outros encerramentos" valor={int(saidas.dados.outros_encerramentos)} />
-                  <Kpi rotulo="Tempo médio até a cirurgia" valor={<>{int(saidas.dados.tempo_medio_ate_cirurgia_dias)} <small>dias</small></>} />
-                </div>
-                <div className="grade-2">
-                  <Card titulo="Saídas por mês"><GraficoBarras dados={saidas.dados.por_mes} x="mes" rotuloX={mes} series={[{ chave: "total", nome: "Saídas" }]} /></Card>
-                  <Card titulo="Motivos de saída"><Barras itens={objParaLista(saidas.dados.por_motivo).map((x) => ({ rotulo: x.nome, valor: x.valor }))} /></Card>
-                </div>
-                <Card titulo="Pacientes que saíram da fila">
+            {saidas.dados && (() => {
+              const sd = saidas.dados;
+              const outros = Object.entries(sd.por_motivo as Record<string, number>).filter(([k]) => !k.startsWith("Cirurgia realizada"));
+              const parcial = sd.por_mes.length > 0 && sd.por_mes[sd.por_mes.length - 1].mes === hojeISO().slice(0, 7);
+              return saidaVista === "analise" ? (
+                <>
+                  <div className="grade-kpi grade-kpi-fila">
+                    <Kpi tom="hero" rotulo="Saídas no período" valor={int(sd.total)} detalhe={`Encerramentos de ${data(sd.inicio)} a ${data(sd.fim)}`}
+                      info="Pacientes que saíram da fila no período, por qualquer motivo, pela data da mudança de status no SMSRio."
+                      extra={<>
+                        <Sparkline valores={sd.por_mes.map((x: any) => x.total)} />
+                        <BarraDividida classe="bd-hero" a={{ rotulo: "Cirurgias", valor: sd.cirurgias_realizadas }} b={{ rotulo: "Outros", valor: sd.outros_encerramentos }} />
+                      </>} />
+                    <Kpi tom="ok" rotulo="Cirurgias realizadas" valor={int(sd.cirurgias_realizadas)} detalhe={`${pct(sd.total ? (100 * sd.cirurgias_realizadas) / sd.total : null)} das saídas`}
+                      info="Saídas com status de cirurgia realizada, no serviço ou em outra unidade." />
+                    <Kpi tom="alerta" rotulo="Outros encerramentos" valor={int(sd.outros_encerramentos)}
+                      detalhe={outros.length ? outros.map(([k, v]) => `${int(v)} ${k.toLowerCase()}`).join(" · ") : "Nenhum"}
+                      info="Saídas sem cirurgia: óbito, fora do perfil, desistência e outros motivos informados no SMSRio." />
+                    <Kpi rotulo="Tempo médio até a cirurgia" valor={<>{int(sd.tempo_medio_ate_cirurgia_dias)} <small>dias</small></>}
+                      detalhe={`Mediana de ${int(sd.tempo_mediano_ate_cirurgia_dias)} dias · casos operados`}
+                      info="Dias entre a entrada na fila e a cirurgia, só para quem foi operado no período. A mediana é menos afetada por casos muito antigos." />
+                  </div>
+                  <div className="grade-2">
+                    <Card titulo="Evolução das saídas" subtitulo={`Encerramentos por mês${parcial ? " · * mês em andamento" : ""}`} ampliavel
+                      info="Saídas da fila por mês da data de saída, separadas entre cirurgias realizadas e outros encerramentos.">
+                      {(g) => <GraficoBarras altura={g ? 460 : 280} dados={sd.por_mes} x="mes" rotuloX={mes} empilhado rotulos parcialUltimo={parcial}
+                        series={[{ chave: "cirurgias", nome: "Cirurgias realizadas" }, { chave: "outros", nome: "Outros encerramentos", cor: "#C79A4B" }]} />}
+                    </Card>
+                    <Card titulo="Motivos de saída" subtitulo="Quantidade e participação" ampliavel
+                      info="Motivo do encerramento informado no SMSRio. 'Cirurgia realizada (outro)' é cirurgia feita em outra unidade.">
+                      {() => <Barras classe="barras-medias motivos" itens={objParaLista(sd.por_motivo).map((x) => ({
+                        rotulo: x.nome, valor: x.valor, tom: x.nome.startsWith("Cirurgia") ? "ok" : x.nome === "Óbito" ? "perigo" : "alerta",
+                        extra: <small className="muted"> ({pct((100 * x.valor) / (sd.total || 1))})</small>,
+                      }))} />}
+                    </Card>
+                    <Card titulo="Saídas por especialidade" subtitulo="Volume no período · cirurgias ao lado · clique para filtrar" ampliavel
+                      info="Saídas da fila por especialidade no período, e quantas delas foram cirurgias realizadas.">
+                      {() => <Barras classe="barras-medias" itens={sd.por_especialidade.map((e: any) => ({
+                        rotulo: e.especialidade, valor: e.saidas, extra: <small className="muted"> · {int(e.cirurgias)} cir.</small>,
+                        onClick: () => muda("especialidade", [e.especialidade]),
+                      }))} />}
+                    </Card>
+                    <Card titulo="Tempo até a cirurgia por especialidade" subtitulo="Média em dias · casos operados no período" ampliavel
+                      info="Média de dias entre a entrada na fila e a cirurgia, por especialidade. Ao lado, a mediana e quantos foram operados.">
+                      {() => <Barras classe="barras-medias barras-valor-largo tom-azul" itens={sd.por_especialidade.filter((e: any) => e.media_dias !== null)
+                        .sort((x: any, y: any) => y.media_dias - x.media_dias).map((e: any) => ({
+                          rotulo: e.especialidade, valor: e.media_dias, sufixo: " d",
+                          extra: <small className="muted"> · med. {int(e.mediana_dias)} · {int(e.cirurgias)} op.</small>,
+                        }))} />}
+                    </Card>
+                  </div>
+                </>
+              ) : (
+                <Card titulo="Listagem de saídas" subtitulo={`${int(sd.total)} pacientes saíram da fila de ${data(sd.inicio)} a ${data(sd.fim)} · clique na linha para abrir a ficha`}
+                  acoes={<button onClick={exportarSaidas}>Exportar CSV</button>}>
                   <div className="tabela-rolagem">
-                    <table className="tabela clicavel">
-                      <thead><tr><th>Paciente</th><th>Sexo</th><th>Especialidade</th><th>Procedimento</th><th>Entrada</th><th>Saída</th><th>Motivo</th></tr></thead>
+                    <table className="tabela lista-fila">
+                      <thead><tr>
+                        <th>Paciente</th><th>Sexo</th>
+                        <Th campo="especialidade" ordem={saidaOrdem} onClick={ordenarSaidas}>Especialidade</Th>
+                        <th>Procedimento</th>
+                        <Th campo="entrada" ordem={saidaOrdem} onClick={ordenarSaidas}>Entrada</Th>
+                        <Th campo="saida" ordem={saidaOrdem} onClick={ordenarSaidas}>Saída</Th>
+                        <Th campo="espera" ordem={saidaOrdem} onClick={ordenarSaidas} info="Dias entre a entrada na fila e a saída.">Espera</Th>
+                        <Th campo="motivo" ordem={saidaOrdem} onClick={ordenarSaidas}>Motivo</Th>
+                      </tr></thead>
                       <tbody>
-                        {saidas.dados.lista.itens.map((s: any) => (
-                          <tr key={s.id} onClick={() => setFichaId(s.id)}>
-                            <td><b>{s.nome}</b></td><td>{s.sexo?.[0]}</td><td>{s.especialidade}</td>
-                            <td className="trunc" title={s.procedimento}>{s.procedimento}</td>
-                            <td>{data(s.data_entrada)}</td><td>{data(s.data_saida)}</td><td>{s.motivo}</td>
+                        {sd.lista.itens.map((x: any) => (
+                          <tr key={x.id} className="linha-paciente" onClick={() => setFichaId(x.id)} title="Abrir ficha do paciente">
+                            <td><b>{x.nome}</b></td>
+                            <td><span className={`etiqueta sexo-${x.sexo?.[0] ?? "x"}`}>{x.sexo?.[0] === "M" ? "H" : x.sexo?.[0] === "F" ? "M" : "—"}</span></td>
+                            <td className="sem-quebra" title={x.especialidade}>{abreviaEsp(x.especialidade)}</td>
+                            <td className="trunc" title={x.procedimento}>{x.procedimento}</td>
+                            <td>{data(x.data_entrada)}</td><td>{data(x.data_saida)}</td>
+                            <td><Chip tom={x.espera_dias > 365 ? "perigo" : x.espera_dias > 180 ? "alerta" : "neutro"}>{int(x.espera_dias)} d</Chip></td>
+                            <td><Chip tom={(x.motivo ?? "").startsWith("Cirurgia") ? "ok" : x.motivo === "Óbito" ? "perigo" : "alerta"}>{(x.motivo ?? "—").replace("Cirurgia realizada", "Cirurgia")}</Chip></td>
                           </tr>
                         ))}
+                        {sd.lista.itens.length === 0 && <tr><td colSpan={8} className="vazio">Nenhuma saída no período.</td></tr>}
                       </tbody>
                     </table>
                   </div>
-                  <Paginador {...saidas.dados.lista} onChange={setPagina} />
+                  <div className="rodape-lista">
+                    <label className="muted">Linhas por página{" "}
+                      <select value={saidaPorPagina} onChange={(e) => { setSaidaPorPagina(Number(e.target.value)); setPagina(1); }}>
+                        {[25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </label>
+                    <Paginador {...sd.lista} onChange={setPagina} />
+                  </div>
                 </Card>
-              </>
-            )}
+              );
+            })()}
           </Estado>
         </>
       )}
@@ -480,4 +571,10 @@ function Th({ campo, ordem, onClick, info, children }: { campo: string; ordem: {
       {children}{info && <Info texto={info} />}<span className="seta">{ativa ? (ordem.desc ? "▼" : "▲") : "↕"}</span>
     </th>
   );
+}
+
+/** Primeiro dia do mês, n meses contando o atual (1 = este mês). */
+function inicioMesesAtras(n: number) {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth() - (n - 1), 1).toLocaleDateString("sv-SE");
 }
