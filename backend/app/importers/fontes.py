@@ -89,6 +89,7 @@ def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Result
     r = Resultado(linhas_lidas=len(df))
     existentes = {f.chave: f for f in db.scalars(select(m.FilaCirurgica))}
     vistos: set[str] = set()
+    sem_dados = repetidas = 0
 
     for _, row in df.iterrows():
         cns = codigo(_col(row, "CNS"))
@@ -97,11 +98,13 @@ def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Result
         nome = texto(_col(row, "Nome"))
         if not (cod and entrada and (cns or nome)):
             r.ignoradas += 1
+            sem_dados += 1
             continue
         pront = codigo(_col(row, "Prontuario"))
         chave = f"{cns or 'P' + (pront or norm(nome))}|{cod}|{entrada.isoformat()}"
         if chave in vistos:
             r.ignoradas += 1
+            repetidas += 1
             continue
         vistos.add(chave)
         status = texto(_col(row, "Status")) or "SEM STATUS"
@@ -163,6 +166,10 @@ def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Result
         f.presente_ultima_importacao = False
     if ausentes:
         r.avisos.append(f"{len(ausentes)} solicitações não vieram nesta planilha e foram marcadas como ausentes.")
+    if repetidas:
+        r.avisos.append(f"{repetidas} linhas repetidas (mesmo paciente, procedimento e data de entrada) foram contadas uma vez.")
+    if sem_dados:
+        r.avisos.append(f"{sem_dados} linhas sem procedimento, data de entrada ou identificação do paciente foram ignoradas.")
     return r
 
 
