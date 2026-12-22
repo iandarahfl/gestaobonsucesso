@@ -5,8 +5,9 @@ import { Cabecalho } from "../components/Layout";
 import { Abas, BarraDividida, Barras, Campo, Card, Chip, Estado, Kpi, Multi, Paginador, Sparkline, Th, abreviaEsp, baixarCsv } from "../components/ui";
 import { data, dataHora, fimMesAnterior, hojeISO, horas, inicioMesISO, inicioMesesAtras, int, pct } from "../fmt";
 import { useApi } from "../hooks";
+import { AbaExecutiva, AbaIndicadores, AbaRealizadas, AbaSalas, AbaSuspensas } from "./CentroAbas";
 
-type Aba = "producao" | "realizadas" | "suspensas" | "salas" | "registros";
+type Aba = "producao" | "realizadas" | "suspensas" | "salas" | "indicadores" | "registros" | "executiva";
 type Filtros = {
   inicio: string; fim: string; especialidade: string[]; sala: string[]; status: string[]; tipo: string[]; complexidade: string[]; busca: string;
 };
@@ -20,9 +21,10 @@ export default function CentroCirurgico() {
     inicio: inicioMesISO(), fim: hojeISO(), especialidade: [], sala: [], status: [], tipo: [], complexidade: [], busca: "",
   });
   const [todasEsp, setTodasEsp] = useState(false);
+  const [verFiltros, setVerFiltros] = useState(false);
   const opcoes = useApi<any>("/centro/opcoes");
   const ultimas = useApi<Record<string, any>>("/importacoes/ultimas");
-  const resumo = useApi<any>(aba !== "registros" ? "/centro/resumo" : null, f);
+  const resumo = useApi<any>(aba === "producao" ? "/centro/resumo" : null, f);
   const muda = (k: keyof Filtros, v: any) => setF({ ...f, [k]: v });
   const o = opcoes.dados ?? {};
   const r = resumo.dados;
@@ -30,6 +32,7 @@ export default function CentroCirurgico() {
   const atualizado = imp?.referencia ?? imp?.concluido_em;
   const ativos = (["especialidade", "sala", "status", "tipo", "complexidade"] as const).filter((k) => f[k].length).length + (f.busca ? 1 : 0);
 
+  const semFiltros = aba === "indicadores" || aba === "executiva";
   const atalhos: [string, string, string][] = [
     ["Este mês", inicioMesISO(), hojeISO()],
     ["Mês anterior", inicioMesesAtras(2), fimMesAnterior()],
@@ -48,10 +51,12 @@ export default function CentroCirurgico() {
         acoes={<>
           <button onClick={() => window.print()}>Imprimir / PDF</button>
           {ativos > 0 && <button onClick={() => setF({ ...f, especialidade: [], sala: [], status: [], tipo: [], complexidade: [], busca: "" })}>Limpar filtros</button>}
+          {!semFiltros && <button className={verFiltros ? "ativo" : ""} onClick={() => setVerFiltros(!verFiltros)}>Filtros {ativos ? `(${ativos})` : ""}</button>}
         </>} />
-      <Abas<Aba> abas={[["producao", "Produção"], ["realizadas", "Realizadas"], ["suspensas", "Suspensas"], ["salas", "Salas e agenda"], ["registros", "Registros"]]}
+      <Abas<Aba> abas={[["producao", "Produção"], ["realizadas", "Realizadas"], ["suspensas", "Suspensas"], ["salas", "Salas e agenda"],
+        ["indicadores", "Indicadores"], ["registros", "Registros"], ["executiva", "Executiva"]]}
         ativa={aba} onChange={setAba} />
-      <div className="filtros">
+      {verFiltros && !semFiltros && <div className="filtros">
         <Campo rotulo="De"><input type="date" value={f.inicio} onChange={(e) => muda("inicio", e.target.value)} /></Campo>
         <Campo rotulo="Até"><input type="date" value={f.fim} onChange={(e) => muda("fim", e.target.value)} /></Campo>
         <div className="atalhos-periodo campo-atalhos">
@@ -65,9 +70,15 @@ export default function CentroCirurgico() {
         <Multi rotulo="Tipo" opcoes={o.tipo ?? []} valor={f.tipo} onChange={(v) => muda("tipo", v)} />
         <Multi rotulo="Complexidade" opcoes={o.complexidade ?? []} valor={f.complexidade} onChange={(v) => muda("complexidade", v)} />
         <Campo rotulo="Paciente ou procedimento"><input value={f.busca} placeholder="Nome, prontuário, CNS…" onChange={(e) => muda("busca", e.target.value)} /></Campo>
-      </div>
+      </div>}
 
-      {aba !== "registros" && (
+      {aba === "realizadas" && <><AbaRealizadas f={f} muda={muda} /><ListaCirurgias f={f} grupo="realizadas" titulo="Cirurgias realizadas" /></>}
+      {aba === "suspensas" && <><AbaSuspensas f={f} muda={muda} /><ListaCirurgias f={f} grupo="suspensas" titulo="Cirurgias suspensas" /></>}
+      {aba === "salas" && <AbaSalas f={f} muda={muda} />}
+      {aba === "indicadores" && <AbaIndicadores />}
+      {aba === "executiva" && <AbaExecutiva />}
+
+      {aba === "producao" && (
         <Estado carregando={resumo.carregando} erro={resumo.erro} vazio={r && !Object.keys(r.status).length}>
           {r && (
             <>
@@ -135,77 +146,6 @@ export default function CentroCirurgico() {
                 {() => <Barras classe="barras-medias" itens={objParaLista(r.por_porte).map((x) => ({
                   rotulo: x.nome, valor: x.valor, extra: <small className="muted"> ({pct((100 * x.valor) / (r.realizadas || 1))})</small>,
                 }))} />}
-              </Card>
-            </div>
-          )}
-          {r && aba === "realizadas" && <ListaCirurgias f={f} grupo="realizadas" titulo="Cirurgias realizadas" />}
-          {r && aba === "suspensas" && (
-            <>
-              <div className="grade-2">
-                <Card titulo="Motivos de suspensão" subtitulo="Quantidade e participação" ampliavel
-                  info="Justificativa de cancelamento informada no SMSRio.">
-                  {() => <Barras classe="barras-medias motivos" itens={objParaLista(r.motivos_suspensao).map((x) => ({
-                    rotulo: x.nome, valor: x.valor, tom: "perigo", extra: <small className="muted"> ({pct((100 * x.valor) / (r.suspensas || 1))})</small>,
-                  }))} />}
-                </Card>
-                <Card titulo="Suspensões por especialidade" subtitulo="Suspensas e taxa sobre o total da especialidade · clique para filtrar" ampliavel
-                  info="Quantidade de suspensões por especialidade. Entre parênteses, suspensas ÷ (realizadas + suspensas) da especialidade.">
-                  {() => <Barras classe="barras-medias motivos" itens={r.por_especialidade.filter((e: any) => e.suspensas).sort((a: any, b: any) => b.suspensas - a.suspensas)
-                    .map((e: any) => ({
-                      rotulo: e.especialidade, valor: e.suspensas, tom: "perigo",
-                      extra: <small className="muted"> ({pct((100 * e.suspensas) / (e.suspensas + e.realizadas || 1))})</small>,
-                      onClick: () => muda("especialidade", [e.especialidade]),
-                    }))} />}
-                </Card>
-              </div>
-              <ListaCirurgias f={f} grupo="suspensas" titulo="Cirurgias suspensas" />
-            </>
-          )}
-          {r && aba === "salas" && (
-            <div className="grade-2">
-              {(() => {
-                const temGrade = r.por_sala.some((s: any) => s.taxa_utilizacao !== null);
-                return (
-                  <Card titulo={temGrade ? "Utilização por sala" : "Tempo utilizado por sala"} ampliavel
-                    subtitulo={temGrade ? "Percentual do tempo disponibilizado · clique para filtrar" : "Horas em sala no período · a taxa aparece quando a grade de horários for cadastrada"}
-                    info="Tempo utilizado (com 30 minutos de preparo por cirurgia) dividido pelo tempo da grade de horários de cada sala. Sem a grade, mostra as horas utilizadas.">
-                    {() => temGrade
-                      ? <Barras classe="barras-medias barras-valor-largo tom-azul" max={Math.max(100, ...r.por_sala.map((s: any) => s.taxa_utilizacao ?? 0))}
-                          itens={[...r.por_sala].sort((a: any, b: any) => (b.taxa_utilizacao ?? -1) - (a.taxa_utilizacao ?? -1)).map((s: any) => ({
-                            rotulo: s.sala, valor: s.taxa_utilizacao ?? 0, sufixo: s.taxa_utilizacao === null ? "" : "%",
-                            extra: <small className="muted">{s.taxa_utilizacao === null ? " sem grade" : ""} · {horas(s.minutos)}</small>,
-                            onClick: () => muda("sala", [s.sala]),
-                          }))} />
-                      : <Barras classe="barras-medias tom-azul" itens={[...r.por_sala].sort((a: any, b: any) => b.minutos - a.minutos).map((s: any) => ({
-                          rotulo: s.sala, valor: Math.round(s.minutos / 60), sufixo: " h", extra: <small className="muted"> · {int(s.realizadas)} cir.</small>,
-                          onClick: () => muda("sala", [s.sala]),
-                        }))} />}
-                  </Card>
-                );
-              })()}
-              <Card titulo="Pontualidade" subtitulo="Primeira cirurgia eletiva de cada sala no dia"
-                info="Atraso médio entre as 07h00 e a entrada na sala da primeira cirurgia eletiva de cada sala em cada dia. Entradas antes das 07h00 contam como zero.">
-                <div className="destaque-numero">
-                  <b>{r.atraso_medio_primeira_min === null ? "—" : `${int(r.atraso_medio_primeira_min)} min`}</b>
-                  <span>de atraso médio em relação às 07h00</span>
-                </div>
-              </Card>
-              <Card titulo="Uso por sala" className="largura-total" ampliavel info="Produção e tempo em sala de cada sala no período.">
-                {() => (
-                  <div className="tabela-rolagem">
-                    <table className="tabela clicavel">
-                      <thead><tr><th>Sala</th><th className="num">Realizadas</th><th className="num">Suspensas</th><th className="num">Tempo em sala</th><th className="num">Média por cirurgia</th><th className="num">Utilização</th></tr></thead>
-                      <tbody>
-                        {r.por_sala.map((s: any) => (
-                          <tr key={s.sala} onClick={() => muda("sala", [s.sala])} title="Filtrar por esta sala">
-                            <td><b>{s.sala}</b></td><td className="num">{int(s.realizadas)}</td><td className="num">{int(s.suspensas)}</td><td className="num">{horas(s.minutos)}</td>
-                            <td className="num">{s.realizadas ? horas(s.minutos / s.realizadas) : "—"}</td><td className="num">{pct(s.taxa_utilizacao)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
               </Card>
             </div>
           )}

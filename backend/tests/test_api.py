@@ -46,6 +46,15 @@ def test_telas(cliente):
     assert cliente.get(q + "&grupo=realizadas", headers=h).json()["total"] == 2
     assert cliente.get(q + "&grupo=suspensas&ordenar=duracao&desc=false", headers=h).json()["total"] == 1
     assert r["taxa_utilizacao"] is None  # sem grade de horários cadastrada
+    q = "?inicio=2026-12-01&fim=2026-12-02"
+    a = cliente.get("/api/centro/realizadas" + q, headers=h).json()
+    assert a["realizadas"] == 2 and sum(l["total"] for l in a["matriz_ano_fila"]["linhas"]) == 2
+    s_ = cliente.get("/api/centro/suspensas" + q, headers=h).json()
+    assert s_["suspensas"] == 1 and s_["taxa_suspensao"] == 50.0 and s_["principal_motivo"]
+    sa = cliente.get("/api/centro/salas" + q, headers=h).json()
+    assert sa["atraso_medio_min"] == 30 and sum(x["quantidade"] for x in sa["resumo"]) == 2
+    me = cliente.get("/api/centro/mensal?ano=2026&mes=12", headers=h).json()
+    assert me["atual"]["realizadas"] == 2 and me["acumulado"]["realizadas"] >= 2 and me["meses"][-1]["mes"] == "2026-12"
 
     r = cliente.get("/api/leitos/mapa", headers=h).json()
     assert r["indicadores"]["instalados"] == 4 and r["indicadores"]["operacionais"] == 3

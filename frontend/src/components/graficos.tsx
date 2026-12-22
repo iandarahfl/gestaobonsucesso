@@ -88,7 +88,7 @@ export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotul
         <Tooltip formatter={fmt} labelFormatter={rotuloX} />
         {series.length > 1 && <Legend />}
         {series.map((s, i) => (
-          <Bar key={s.chave} dataKey={s.chave} name={s.nome} fill={s.cor ?? CORES[i]} stackId={empilhado ? "a" : undefined} radius={empilhado ? 0 : 4}>
+          <Bar key={s.chave} dataKey={s.chave} name={s.nome} fill={s.cor ?? CORES[i]} stackId={empilhado ? "a" : undefined} radius={empilhado ? 0 : 4} maxBarSize={56}>
             {rotulos && (empilhado && i < series.length - 1
               ? <LabelList dataKey={s.chave} position="insideTop" formatter={fmt} style={{ fontSize: 11, fill: "#fff", fontWeight: 600 }} />
               : <LabelList dataKey={s.chave} position={horizontal ? "right" : "top"} formatter={fmt} style={{ fontSize: 11, fill: "#1F2D29", fontWeight: 600 }} />)}
