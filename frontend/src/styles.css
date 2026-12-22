@@ -377,3 +377,17 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .modal-fundo { position: fixed; inset: 0; z-index: 60; background: rgba(31, 52, 46, .45); display: grid; place-items: center; padding: 32px; }
 .modal-card { width: min(1200px, 100%); max-height: calc(100vh - 64px); overflow: auto; margin: 0; }
 @media (max-width: 860px) { .kpi-hero { grid-column: auto; } }
+
+/* Aba Especialidades e procedimentos */
+.barras-largas .barra-linha, .barras-medias .barra-linha { grid-template-columns: minmax(180px, 44%) 1fr 118px; }
+.barras-largas .barra-rotulo { white-space: normal; line-height: 1.3; }
+.barra-rotulo small { display: block; font-size: 11px; color: var(--texto-2); text-transform: none; }
+.barras-largas { max-height: none; }
+.barras-medias .barra-linha { grid-template-columns: minmax(150px, 42%) 1fr 118px; }
+.barras.tom-alerta .barra-preench { background: #c79a4b; }
+.barras-medias:not(.tom-alerta) .barra-preench { background: var(--azul); }
+.matriz td.vazia { color: #c3ccc8; }
+.matriz td { font-variant-numeric: tabular-nums; }
+.matriz td.matriz-total, .matriz tfoot td { font-weight: 700; }
+.matriz tfoot td { border-top: 2px solid var(--borda); background: var(--fundo); }
+.matriz td:first-child.celula-clicavel:hover { text-decoration: underline; background: transparent; }

@@ -145,6 +145,14 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
         por_esp[r.especialidade].append(_espera(r, d))
     por_ano = Counter(r.data_entrada.year for r in fila)
     procs = Counter(r.procedimento for r in fila)
+    esp_proc = defaultdict(Counter)
+    for r in fila:
+        esp_proc[r.procedimento][r.especialidade] += 1
+    # Tempo até a cirurgia: casos operados até o recorte (da entrada à data da cirurgia).
+    operados = defaultdict(list)
+    for r in todos:
+        if r.data_saida and r.data_saida <= d and (r.motivo_saida or "").startswith("Cirurgia realizada"):
+            operados[r.especialidade].append((r.data_saida - r.data_entrada).days)
     matriz = defaultdict(Counter)
     for r in fila:
         matriz[r.especialidade][r.data_entrada.year] += 1
@@ -171,10 +179,15 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
             key=lambda x: -x["total"]),
         "por_ano_entrada": [{"ano": a, "total": por_ano[a]} for a in sorted(por_ano)],
         "matriz_especialidade_ano": {
-            "anos": sorted(por_ano),
+            "anos": list(range(min(por_ano), max(por_ano) + 1)) if por_ano else [],
             "linhas": [{"especialidade": e, "valores": dict(c)} for e, c in sorted(matriz.items(), key=lambda x: -sum(x[1].values()))],
         },
-        "procedimentos": [{"procedimento": p, "total": n} for p, n in procs.most_common(15)],
+        "procedimentos": [{"procedimento": p, "total": n, "especialidade": esp_proc[p].most_common(1)[0][0]}
+                          for p, n in procs.most_common()],
+        "tempo_ate_cirurgia": sorted(
+            [{"especialidade": k, "operados": len(v), "media_dias": round(sum(v) / len(v)), "mediana_dias": round(median(v))}
+             for k, v in operados.items()],
+            key=lambda x: -x["media_dias"]),
         "prioridade": dict(Counter(r.prioridade or "Sem informação" for r in fila)),
     }
 

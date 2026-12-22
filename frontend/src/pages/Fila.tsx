@@ -45,6 +45,7 @@ export default function Fila() {
   const [fichaId, setFichaId] = useState<number | null>(null);
   const [meses, setMeses] = useState(6);
   const [todasEsp, setTodasEsp] = useState(false);
+  const [todosProc, setTodosProc] = useState(false);
 
   const params = { ...f, judicializada: f.judicializada || undefined };
   const opcoes = useApi<any>("/fila/opcoes");
@@ -179,37 +180,36 @@ export default function Fila() {
         <Estado carregando={resumo.carregando} erro={resumo.erro}>
           {r && (
             <div className="grade-2">
-              <Card titulo="Pacientes por especialidade" subtitulo="Clique para filtrar · mediana de espera ao lado">
-                <Barras itens={r.por_especialidade.map((e: any) => ({
-                  rotulo: e.especialidade, valor: e.total, extra: <small className="muted"> · {int(e.mediana_dias)} d</small>,
+              <Card titulo="Especialidades por ano de entrada" subtitulo="Pacientes em fila hoje, pelo ano em que entraram · clique numa célula para ver os pacientes"
+                className="largura-total" ampliavel
+                info="Cada linha é uma especialidade e cada coluna o ano de entrada na fila. Quanto mais escura a célula, mais pacientes. Total e % mostram o tamanho da especialidade na fila atual.">
+                {() => <MatrizAno r={r} onCelula={(esp, ano) => verCasos({ especialidade: [esp], ano_entrada: ano ? [String(ano)] : [] })} />}
+              </Card>
+              <Card titulo="Procedimentos mais demandados" subtitulo="Pacientes e participação na fila · clique para ver os casos" className="largura-total" ampliavel
+                info="Pacientes em fila por procedimento solicitado, com o percentual de cada um no total e a especialidade a que pertence."
+                acoes={r.procedimentos.length > 15 && <button className="link" onClick={() => setTodosProc(!todosProc)}>{todosProc ? "Menos linhas" : `Mais linhas (${r.procedimentos.length})`}</button>}>
+                {(g) => <Barras classe="barras-largas" itens={(todosProc || g ? r.procedimentos : r.procedimentos.slice(0, 15)).map((p: any) => ({
+                  rotulo: p.procedimento, detalhe: p.especialidade, valor: p.total,
+                  extra: <small className="muted"> ({pct((100 * p.total) / (r.total || 1))})</small>,
+                  onClick: () => verCasos({ procedimento: [p.procedimento] }),
+                }))} />}
+              </Card>
+              <Card titulo="Mediana de espera por especialidade" subtitulo="Pacientes que continuam na fila · dias" ampliavel
+                info="Metade dos pacientes da especialidade espera menos que este número de dias e metade espera mais. Conta da data de entrada até o recorte.">
+                {() => <Barras classe="barras-medias tom-alerta" itens={[...r.por_especialidade].sort((x: any, y: any) => y.mediana_dias - x.mediana_dias).map((e: any) => ({
+                  rotulo: e.especialidade, valor: e.mediana_dias, sufixo: " d",
+                  extra: <small className="muted"> · {int(e.total)} pac.</small>,
                   onClick: () => muda("especialidade", [e.especialidade]),
-                }))} />
+                }))} />}
               </Card>
-              <Card titulo="Procedimentos mais demandados">
-                <Barras itens={r.procedimentos.map((p: any) => ({ rotulo: p.procedimento, valor: p.total }))} />
-              </Card>
-              <Card titulo="Especialidades por ano de entrada" subtitulo="Clique numa célula para ver os pacientes" className="largura-total">
-                <div className="tabela-rolagem">
-                  <table className="tabela matriz">
-                    <thead><tr><th>Especialidade</th>{r.matriz_especialidade_ano.anos.map((a: number) => <th key={a}>{a}</th>)}</tr></thead>
-                    <tbody>
-                      {r.matriz_especialidade_ano.linhas.map((l: any) => (
-                        <tr key={l.especialidade}>
-                          <td>{l.especialidade}</td>
-                          {r.matriz_especialidade_ano.anos.map((a: number) => {
-                            const v = l.valores[a] ?? 0;
-                            return (
-                              <td key={a} className={v ? "celula-clicavel" : "muted"} style={{ background: v ? `rgba(15,157,138,${Math.min(0.08 + v / 60, 0.6)})` : undefined }}
-                                onClick={() => v && (setF({ ...f, especialidade: [l.especialidade], ano_entrada: [String(a)] }), setAba("pacientes"))}>
-                                {v || "·"}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              <Card titulo="Tempo médio até a cirurgia" subtitulo="Somente casos operados até o recorte · dias" ampliavel
+                info="Média de dias entre a entrada na fila e a cirurgia, para quem saiu da fila com cirurgia realizada (no serviço ou em outra unidade) até a data do recorte.">
+                {() => r.tempo_ate_cirurgia.length
+                  ? <Barras classe="barras-medias" itens={r.tempo_ate_cirurgia.map((e: any) => ({
+                      rotulo: e.especialidade, valor: e.media_dias, sufixo: " d",
+                      extra: <small className="muted"> · {int(e.operados)} op.</small>,
+                    }))} />
+                  : <p className="muted">Nenhuma cirurgia realizada registrada até o recorte.</p>}
               </Card>
             </div>
           )}
@@ -220,7 +220,7 @@ export default function Fila() {
         <Card titulo="Pacientes em fila"
           subtitulo={<>Ordenados por data de entrada. Clique na linha para abrir a ficha.
             {ativos > 0 && <span className="filtro-ativo"> Filtro aplicado: {[
-              ...f.especialidade, ...(f.ano_entrada.length ? [`entrada em ${f.ano_entrada.join(", ")}`] : []),
+              ...f.especialidade, ...f.procedimento, ...(f.ano_entrada.length ? [`entrada em ${f.ano_entrada.join(", ")}`] : []),
               ...(f.judicializada === "true" ? ["judicializados"] : []), ...atalhos.map((k) => ROTULO_ATALHO[k](f[k])),
             ].join(" · ") || `${ativos} filtro(s)`} · <button className="link" onClick={() => setF({ ...FILTROS_VAZIOS, recorte: f.recorte })}>limpar</button></span>}</>}
           acoes={<button onClick={exportar}>Exportar CSV</button>}>
@@ -385,5 +385,43 @@ function FichaPaciente({ id, onFechar, podeEscrever }: { id: number | null; onFe
         )}
       </Estado>
     </Gaveta>
+  );
+}
+
+/** Matriz especialidade × ano de entrada, com total, % e linha de total. */
+function MatrizAno({ r, onCelula }: { r: any; onCelula: (esp: string, ano: number | null) => void }) {
+  const { anos, linhas } = r.matriz_especialidade_ano;
+  const soma = (l: any) => anos.reduce((t: number, a: number) => t + (l.valores[a] ?? 0), 0);
+  const maior = Math.max(1, ...linhas.flatMap((l: any) => anos.map((a: number) => l.valores[a] ?? 0)));
+  const totalAno = (a: number) => linhas.reduce((t: number, l: any) => t + (l.valores[a] ?? 0), 0);
+  const total = r.total || 1;
+  return (
+    <div className="tabela-rolagem">
+      <table className="tabela matriz">
+        <thead><tr><th>Especialidade</th>{anos.map((a: number) => <th key={a}>{a}</th>)}<th>Total</th><th>%</th></tr></thead>
+        <tbody>
+          {linhas.map((l: any) => (
+            <tr key={l.especialidade}>
+              <td className="celula-clicavel" onClick={() => onCelula(l.especialidade, null)}>{l.especialidade}</td>
+              {anos.map((a: number) => {
+                const v = l.valores[a] ?? 0;
+                const alfa = v ? 0.08 + 0.72 * Math.sqrt(v / maior) : 0;
+                return (
+                  <td key={a} className={v ? "celula-clicavel" : "vazia"} style={v ? { background: `rgba(61,89,80,${alfa.toFixed(2)})`, color: alfa > 0.45 ? "#fff" : undefined } : undefined}
+                    onClick={() => v && onCelula(l.especialidade, a)}>
+                    {v ? v.toLocaleString("pt-BR") : "·"}
+                  </td>
+                );
+              })}
+              <td className="matriz-total">{soma(l).toLocaleString("pt-BR")}</td>
+              <td className="muted">{Math.round((100 * soma(l)) / total)}%</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr><td>Total</td>{anos.map((a: number) => <td key={a}>{totalAno(a) ? totalAno(a).toLocaleString("pt-BR") : "·"}</td>)}<td>{r.total.toLocaleString("pt-BR")}</td><td>100%</td></tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }
