@@ -264,7 +264,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
   position: relative; display: flex; align-items: center; padding: 8% 9%;
   background-color: var(--escuro);
   background-image:
-    linear-gradient(160deg, rgba(34, 53, 47, .88) 0%, rgba(61, 89, 80, .80) 55%, rgba(61, 89, 80, .62) 100%),
+    linear-gradient(160deg, rgba(34, 53, 47, .92) 0%, rgba(61, 89, 80, .86) 55%, rgba(61, 89, 80, .74) 100%),
     url(/marca/fundo-login.jpg),
     url(/marca/login-arte.svg);
   background-size: cover, cover, cover;
