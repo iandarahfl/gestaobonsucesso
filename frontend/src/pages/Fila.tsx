@@ -111,7 +111,7 @@ export default function Fila() {
                   <GraficoLinha dados={r.evolucao} x="mes" rotuloX={mes} series={[{ chave: "total", nome: "Em fila" }]} />
                 </Card>
                 <Card titulo="Fluxo da fila" subtitulo="Entradas e saídas por mês">
-                  <GraficoBarras dados={r.fluxo} x="mes" rotuloX={mes} series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#E0A030" }]} />
+                  <GraficoBarras dados={r.fluxo} x="mes" rotuloX={mes} series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#C79A4B" }]} />
                 </Card>
                 <Card titulo="Distribuição do tempo de espera">
                   <GraficoBarras dados={r.faixas_espera} x="faixa" series={[{ chave: "total", nome: "Pacientes" }]} />

@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Gestão HFB">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Gestão HGB">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0F9D8A"/>
-      <stop offset="1" stop-color="#0B4F7A"/>
+      <stop offset="0" stop-color="#7FA894"/>
+      <stop offset="1" stop-color="#3D5950"/>
     </linearGradient>
   </defs>
   <rect width="64" height="64" rx="16" fill="url(#g)"/>
   <!-- cruz -->
   <path d="M26 13h12v13h13v12H38v13H26V38H13V26h13z" fill="#fff" opacity=".96"/>
   <!-- pulso -->
-  <path d="M9 33h11l4-8 6 15 5-11 3 4h17" fill="none" stroke="#0B4F7A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M9 33h11l4-8 6 15 5-11 3 4h17" fill="none" stroke="#3D5950" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

@@ -1,4 +1,4 @@
-"""Modelo de dados do sistema de gestão do HFB.
+"""Modelo de dados do sistema de gestão do HGB (Hospital Geral de Bonsucesso).
 
 Cada fonte (SMSRio / e-SUS Report) alimenta sua própria tabela. As tabelas guardam
 apenas as colunas usadas pelas telas (minimização de dados pessoais, LGPD).
@@ -196,7 +196,7 @@ class SalaCirurgica(Base):
 
 
 class SalaGrade(Base):
-    """Grade de horários disponibilizados por sala (base da taxa de utilização). A definir com o HFB."""
+    """Grade de horários disponibilizados por sala (base da taxa de utilização). A definir com o HGB."""
 
     __tablename__ = "salas_grade"
 

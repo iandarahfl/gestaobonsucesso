@@ -34,7 +34,7 @@ async def ciclo(app: FastAPI):
 
 
 def criar_app(iniciar: bool = True) -> FastAPI:
-    app = FastAPI(title="Gestão HFB", version="0.1.0", lifespan=ciclo if iniciar else None,
+    app = FastAPI(title="Gestão HGB", version="0.1.0", lifespan=ciclo if iniciar else None,
                   docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_list, allow_credentials=True,
                        allow_methods=["*"], allow_headers=["*"])

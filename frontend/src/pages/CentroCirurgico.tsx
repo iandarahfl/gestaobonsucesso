@@ -72,7 +72,7 @@ export default function CentroCirurgico() {
             <div className="grade-2">
               <Card titulo="Produção diária" subtitulo="Realizadas e suspensas" className="largura-total">
                 <GraficoBarras dados={r.por_dia} x="data" rotuloX={(v) => data(v).slice(0, 5)}
-                  series={[{ chave: "realizadas", nome: "Realizadas" }, { chave: "suspensas", nome: "Suspensas", cor: "#C2453D" }]} />
+                  series={[{ chave: "realizadas", nome: "Realizadas" }, { chave: "suspensas", nome: "Suspensas", cor: "#B0453A" }]} />
               </Card>
               <Card titulo="Produção por especialidade" subtitulo="Clique para filtrar">
                 <Barras itens={r.por_especialidade.map((e: any) => ({ rotulo: e.especialidade, valor: e.realizadas, onClick: () => muda("especialidade", [e.especialidade]) }))} />

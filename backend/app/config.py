@@ -9,7 +9,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    database_url: str = "postgresql+psycopg://hfb:hfb@db:5432/hfb"
+    database_url: str = "postgresql+psycopg://hgb:hgb@db:5432/hgb"
     secret_key: str = "troque-esta-chave"
     token_minutes: int = 60 * 10
     cors_origins: str = "http://localhost:5173"

@@ -1,6 +1,8 @@
-# Gestão HFB
+# Gestão HGB
 
-Painel de **Fila Cirúrgica**, **Centro Cirúrgico** e **Gestão de Leitos** do Hospital Federal de Bonsucesso.
+*Gestão hospitalar integrada, do acesso à alta.*
+
+Sistema de gestão do **Hospital Geral de Bonsucesso (HGB/GHC)**. Módulos atuais: **Fila Cirúrgica**, **Centro Cirúrgico** e **Gestão de Leitos**; outros serão adicionados.
 Os dados vêm dos relatórios exportados do SMSRio e do e-SUS Report, importados pela própria interface.
 
 ![Banner](frontend/public/marca/banner.png)
@@ -66,7 +68,7 @@ Há dois jeitos. O mais simples é o **A**.
 cd backend
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-export DATABASE_URL=postgresql+psycopg://hfb:hfb@localhost:5432/hfb SECRET_KEY=dev-chave-com-mais-de-32-caracteres
+export DATABASE_URL=postgresql+psycopg://hgb:hgb@localhost:5432/hgb SECRET_KEY=dev-chave-com-mais-de-32-caracteres
 export ADMIN_EMAIL=admin@exemplo.com ADMIN_PASSWORD=admin12345
 alembic upgrade head
 uvicorn app.main:app --reload
@@ -116,4 +118,18 @@ Unidades `ZZZ` do e-SUS são leitos virtuais: ficam fora da capacidade e da ocup
 
 - **Grade de horários das salas cirúrgicas**: a tabela `salas_grade` já existe, mas falta a fonte. Sem ela a taxa de utilização aparece como “—”.
 - **Integração com Apps Script** do sistema de referência: a definir.
-- **Marca**: logo e banner em `frontend/public/marca` são uma identidade própria do painel, não os logotipos oficiais do HFB, GHC ou Ministério da Saúde. Se a comunicação do hospital fornecer as marcas oficiais, basta substituir os arquivos.
+- **Marca**: logo e banner em `frontend/public/marca` são uma identidade própria do painel, não os logotipos oficiais do HGB, GHC ou Ministério da Saúde. Se a comunicação do hospital fornecer as marcas oficiais, basta substituir os arquivos.
+- **Foto do login**: coloque a foto da entrada do hospital em `frontend/public/marca/fundo-login.jpg` (horizontal, mín. 1600 px de largura). Ela aparece sob uma camada verde; sem ela, aparece a ilustração.
+
+## Paleta
+
+| Uso | Cor |
+|---|---|
+| Primária | `#3D5950` |
+| Barra lateral / escuro | `#2B403A` |
+| Primária (hover) | `#4F7266` |
+| Destaque sálvia | `#6F9A87` / claro `#E7EFEB` |
+| Fundo / borda | `#F4F6F5` / `#DBE3DF` |
+| Texto / secundário | `#1F2D29` / `#5E6E69` |
+| OK / alerta / perigo / informação | `#2F7D55` / `#A8741F` / `#B0453A` / `#3F6A86` |
+| Séries dos gráficos | `#3D5950` `#8DB3A3` `#C79A4B` `#B0453A` `#4F6F8F` `#7B6A9E` |

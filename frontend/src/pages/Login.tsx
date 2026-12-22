@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../auth";
+import { SLOGAN } from "../marca";
 
 export default function Login() {
   const { entrar } = useAuth();
@@ -23,9 +24,15 @@ export default function Login() {
 
   return (
     <div className="login">
-      <div className="login-arte" style={{ backgroundImage: "url(/marca/login-arte.svg)" }} aria-hidden />
+      <div className="login-arte" aria-hidden>
+        <div className="login-arte-texto">
+          <span>Hospital Geral de Bonsucesso · GHC</span>
+          <strong>Gestão HGB</strong>
+          <p>{SLOGAN}</p>
+        </div>
+      </div>
       <form className="login-caixa" onSubmit={enviar}>
-        <img src="/marca/logo.svg" alt="Gestão HFB · Hospital Federal de Bonsucesso" className="login-logo" />
+        <img src="/marca/logo.svg" alt="Gestão HGB · Hospital Geral de Bonsucesso" className="login-logo" />
         <h1>Acesso ao painel</h1>
         <p className="sub">Use o e-mail e a senha cadastrados pelo administrador do sistema.</p>
         <label>

@@ -14,9 +14,9 @@ import {
   YAxis,
 } from "recharts";
 
-export const CORES = ["#0F9D8A", "#0B4F7A", "#E0A030", "#C2453D", "#6C5FC7", "#2F8FD8", "#7A8B99", "#3FB68B"];
+export const CORES = ["#3D5950", "#8DB3A3", "#C79A4B", "#B0453A", "#4F6F8F", "#7B6A9E", "#9AA5A1", "#5E8C6A"];
 
-const eixo = { fontSize: 12, fill: "#5B7083" };
+const eixo = { fontSize: 12, fill: "#5E6E69" };
 const fmt = (v: any) => (typeof v === "number" ? v.toLocaleString("pt-BR") : v);
 
 export function GraficoLinha({ dados, x, series, altura = 260, rotuloX }: {
@@ -29,7 +29,7 @@ export function GraficoLinha({ dados, x, series, altura = 260, rotuloX }: {
   return (
     <ResponsiveContainer width="100%" height={altura}>
       <LineChart data={dados} margin={{ top: 10, right: 16, bottom: 0, left: -8 }}>
-        <CartesianGrid stroke="#E6ECF1" vertical={false} />
+        <CartesianGrid stroke="#E5EBE8" vertical={false} />
         <XAxis dataKey={x} tick={eixo} tickFormatter={rotuloX} tickLine={false} axisLine={false} />
         <YAxis tick={eixo} tickLine={false} axisLine={false} tickFormatter={fmt} />
         <Tooltip formatter={fmt} labelFormatter={rotuloX} />
@@ -54,7 +54,7 @@ export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotul
   return (
     <ResponsiveContainer width="100%" height={altura}>
       <BarChart data={dados} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: 10, right: 16, bottom: 0, left: horizontal ? 40 : -8 }}>
-        <CartesianGrid stroke="#E6ECF1" vertical={!!horizontal} horizontal={!horizontal} />
+        <CartesianGrid stroke="#E5EBE8" vertical={!!horizontal} horizontal={!horizontal} />
         {horizontal ? (
           <>
             <XAxis type="number" tick={eixo} tickLine={false} axisLine={false} tickFormatter={fmt} />

@@ -5,13 +5,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: hfb
-      POSTGRES_USER: hfb
+      POSTGRES_DB: hgb
+      POSTGRES_USER: hgb
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
     volumes:
       - dados_db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hfb -d hfb"]
+      test: ["CMD-SHELL", "pg_isready -U hgb -d hgb"]
       interval: 5s
       retries: 20
 
@@ -22,7 +22,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://hfb:${POSTGRES_PASSWORD}@db:5432/hfb
+      DATABASE_URL: postgresql+psycopg://hgb:${POSTGRES_PASSWORD}@db:5432/hgb
       SECRET_KEY: ${SECRET_KEY:?defina SECRET_KEY no .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}

@@ -1,6 +1,6 @@
 // Cliente da API: guarda o token na sessão do navegador e trata erros em português.
 
-const CHAVE = "gestao-hfb-token";
+const CHAVE = "gestao-hgb-token";
 
 export type Perfil = "superadmin" | "chefia_nir" | "atualizacao" | "analista" | "direcao";
 
