@@ -5,11 +5,12 @@ import { Card, Chip, Estado } from "../components/ui";
 import { data, dataHora, int } from "../fmt";
 import { useApi } from "../hooks";
 
-const ROTINA = [
-  ["Fila cirúrgica", "SMSRio · planilha completa da fila", "fila"],
-  ["Salas cirúrgicas", "SMSRio · extração do período (últimos 30 dias)", "cirurgias"],
-  ["Leitos hospitalares", "SMSRio · relação de leitos, sempre no mesmo horário", "leitos_hospitalar"],
-  ["Leitos da emergência", "SMSRio · relação de leitos da emergência", "leitos_emergencia"],
+// Relatórios da rotina e onde exportá-los (links informados pelo NIR; abrem em outra aba).
+const ROTINA: [string, string, string, string?][] = [
+  ["Fila cirúrgica", "SMSRio · planilha completa da fila", "fila", "https://web2.smsrio.org/hospitalar/eletivas/#/consulta"],
+  ["Salas cirúrgicas", "SMSRio · extração do período (últimos 30 dias)", "cirurgias", "https://web2.smsrio.org/hospitalar/salasCirurgicas/#/extracao-dados-periodo"],
+  ["Leitos hospitalares", "SMSRio · relação de leitos, sempre no mesmo horário", "leitos_hospitalar", "https://web2.smsrio.org/hospitalar/censo/#/"],
+  ["Leitos da emergência", "SMSRio · relação de leitos da emergência", "leitos_emergencia", "https://web2.smsrio.org/hospitalar/censoEmergencia/#/"],
   ["Movimentação", "SMSRio · histórico de movimentação (últimos 7 dias)", "movimentacao"],
   ["Internações", "e-SUS Report · relatório de internação (janela ampla)", "internacoes"],
 ];
@@ -58,7 +59,13 @@ export default function Importacoes() {
         </Card>
         <Card titulo="Rotina diária sugerida">
           <ol className="rotina">
-            {ROTINA.map(([t, d]) => <li key={t}><b>{t}</b><br /><span className="muted">{d}</span></li>)}
+            {ROTINA.map(([t, d, , link]) => (
+              <li key={t}>
+                <b>{t}</b>
+                {link && <a className="link-fonte" href={link} target="_blank" rel="noopener noreferrer" title={link}>Abrir no SMSRio ↗</a>}
+                <br /><span className="muted">{d}</span>
+              </li>
+            ))}
           </ol>
         </Card>
       </div>

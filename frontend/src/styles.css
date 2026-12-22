@@ -454,3 +454,5 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .destaque-numero { display: flex; flex-direction: column; gap: 4px; padding: 18px 4px; }
 .destaque-numero b { font-size: 40px; color: var(--azul); line-height: 1; }
 .destaque-numero span { color: var(--texto-2); font-size: 13px; }
+.link-fonte { margin-left: 10px; font-size: 12px; font-weight: 600; color: var(--azul-2); text-decoration: none; padding: 1px 8px; border: 1px solid #c5d8cf; border-radius: 999px; background: var(--verde-claro); }
+.link-fonte:hover { background: var(--azul); color: #fff; border-color: var(--azul); }
