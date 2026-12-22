@@ -34,7 +34,7 @@ export default function Layout() {
     <div className="app">
       <aside className="lateral">
         <div className="marca">
-          <img src="/marca/logo-claro.svg" alt="Gestão HGB · Hospital Geral de Bonsucesso" />
+          <img src="/marca/logo-claro.svg?v=2" alt="Gestão HGB · Hospital Geral de Bonsucesso" />
         </div>
         <nav>
           <div className="grupo">Assistencial</div>

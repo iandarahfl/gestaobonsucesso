@@ -22,7 +22,7 @@ export default function Inicio() {
 
   return (
     <>
-      <div className="faixa-inicio" style={{ backgroundImage: "url(/marca/banner.svg)" }} />
+      <div className="faixa-inicio" style={{ backgroundImage: "url(/marca/banner.svg?v=2)" }} />
       <Cabecalho titulo="Visão geral" sub="Resumo dos três painéis com os dados da última importação." />
       <div className="grade-3">
         <Link to="/fila" className="painel-link">

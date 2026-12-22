@@ -64,7 +64,9 @@ def servir_interface(app: FastAPI) -> None:
             raise HTTPException(404)
         arquivo = (raiz / caminho).resolve()
         if caminho and arquivo.is_file() and arquivo.is_relative_to(raiz):
-            cache = {"Cache-Control": "public, max-age=2592000, immutable"} if caminho.startswith("assets/") else {}
+            # assets/ têm hash no nome; o resto (marca, manifest) sempre revalida para não ficar desatualizado
+            cache = ({"Cache-Control": "public, max-age=2592000, immutable"} if caminho.startswith("assets/")
+                     else {"Cache-Control": "no-cache"})
             return FileResponse(arquivo, headers={**cabecalhos, **cache})
         return FileResponse(raiz / "index.html", headers={**cabecalhos, "Cache-Control": "no-cache"})
 
