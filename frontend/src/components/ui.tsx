@@ -9,12 +9,16 @@ export function Kpi({
   inverter,
   dica,
   acao,
+  info,
+  extra,
 }: {
   acao?: { texto?: string; onClick: () => void };
+  info?: string;
+  extra?: ReactNode;
   rotulo: string;
   valor: ReactNode;
   detalhe?: ReactNode;
-  tom?: "padrao" | "destaque" | "alerta" | "perigo" | "ok" | "info";
+  tom?: "padrao" | "destaque" | "alerta" | "perigo" | "ok" | "info" | "hero";
   variacao?: number | null;
   inverter?: boolean;
   dica?: string;
@@ -22,9 +26,10 @@ export function Kpi({
   const bom = variacao !== null && variacao !== undefined && (inverter ? variacao < 0 : variacao > 0);
   return (
     <div className={`kpi kpi-${tom}`} title={dica}>
-      <div className="kpi-rotulo">{rotulo}</div>
+      <div className="kpi-rotulo">{rotulo}{info && <Info texto={info} />}</div>
       <div className="kpi-valor">{valor}</div>
       {detalhe && <div className="kpi-detalhe">{detalhe}</div>}
+      {extra}
       {acao && <button type="button" className="kpi-acao" onClick={acao.onClick}>{acao.texto ?? "Visualizar casos"} ↗</button>}
       {variacao !== null && variacao !== undefined && (
         <div className={`kpi-var ${bom ? "var-bom" : "var-ruim"}`}>
@@ -35,26 +40,88 @@ export function Kpi({
   );
 }
 
-export function Card({ titulo, subtitulo, acoes, children, className = "" }: {
+export function Card({ titulo, subtitulo, acoes, children, className = "", info, ampliavel }: {
   titulo?: ReactNode;
   subtitulo?: ReactNode;
   acoes?: ReactNode;
-  children: ReactNode;
+  /** Conteúdo; como função, recebe `grande` = true quando o card está ampliado. */
+  children: ReactNode | ((grande: boolean) => ReactNode);
   className?: string;
+  info?: string;
+  ampliavel?: boolean;
 }) {
+  const [ampliado, setAmpliado] = useState(false);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setAmpliado(false);
+    if (ampliado) document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [ampliado]);
+  const conteudo = (grande: boolean) => (typeof children === "function" ? children(grande) : children);
+  const cab = (grande: boolean) =>
+    (titulo || acoes || ampliavel) && (
+      <header className="card-cab">
+        <div>
+          {titulo && <h2>{titulo}{info && <Info texto={info} />}</h2>}
+          {subtitulo && <p className="sub">{subtitulo}</p>}
+        </div>
+        <div className="card-acoes">
+          {acoes}
+          {ampliavel && (grande
+            ? <button className="icone" onClick={() => setAmpliado(false)} aria-label="Fechar">✕</button>
+            : <button className="icone botao-ampliar" onClick={() => setAmpliado(true)} aria-label="Ampliar gráfico" title="Ampliar">⤢</button>)}
+        </div>
+      </header>
+    );
   return (
     <section className={`card ${className}`}>
-      {(titulo || acoes) && (
-        <header className="card-cab">
-          <div>
-            {titulo && <h2>{titulo}</h2>}
-            {subtitulo && <p className="sub">{subtitulo}</p>}
-          </div>
-          {acoes && <div className="card-acoes">{acoes}</div>}
-        </header>
+      {cab(false)}
+      {conteudo(false)}
+      {ampliado && (
+        <div className="modal-fundo" onMouseDown={(e) => e.target === e.currentTarget && setAmpliado(false)}>
+          <section className="card modal-card" role="dialog" aria-modal="true">
+            {cab(true)}
+            {conteudo(true)}
+          </section>
+        </div>
       )}
-      {children}
     </section>
+  );
+}
+
+/** Ícone "i" com a explicação do indicador ao passar o mouse ou focar. */
+export function Info({ texto }: { texto: string }) {
+  return (
+    <span className="info" tabIndex={0} aria-label={texto}>
+      i<span className="info-balao" role="tooltip">{texto}</span>
+    </span>
+  );
+}
+
+/** Minigráfico de linha (SVG) para o indicador em destaque. */
+export function Sparkline({ valores, largura = 120, altura = 34 }: { valores: number[]; largura?: number; altura?: number }) {
+  if (valores.length < 2) return null;
+  const min = Math.min(...valores), max = Math.max(...valores), amp = max - min || 1;
+  const pts = valores.map((v, i) => `${(i / (valores.length - 1)) * (largura - 4) + 2},${altura - 3 - ((v - min) / amp) * (altura - 6)}`);
+  return (
+    <svg className="sparkline" width={largura} height={altura} viewBox={`0 0 ${largura} ${altura}`} aria-hidden>
+      <polyline points={pts.join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={pts[pts.length - 1].split(",")[0]} cy={pts[pts.length - 1].split(",")[1]} r="3" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Barra dividida em duas partes (ex.: cirurgia × melhora, homens × mulheres). */
+export function BarraDividida({ a, b, classe = "" }: { a: { rotulo: string; valor: number }; b: { rotulo: string; valor: number }; classe?: string }) {
+  const t = a.valor + b.valor || 1;
+  const pa = Math.round((100 * a.valor) / t);
+  return (
+    <div className={`barra-dividida ${classe}`}>
+      <div className="bd-trilho"><span className="bd-a" style={{ width: `${(100 * a.valor) / t}%` }} /><span className="bd-b" /></div>
+      <div className="bd-rotulos">
+        <span>{a.rotulo} {a.valor.toLocaleString("pt-BR")} · {pa}%</span>
+        <span>{b.rotulo} {b.valor.toLocaleString("pt-BR")} · {100 - pa}%</span>
+      </div>
+    </div>
   );
 }
 

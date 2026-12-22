@@ -3,7 +3,7 @@ import { api, podeObservar } from "../api";
 import { useAuth } from "../auth";
 import { GraficoBarras, GraficoLinha, GraficoRosca, objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
-import { Abas, Barras, Campo, Card, Chip, Detalhe, Estado, FaixasEspera, Gaveta, Kpi, Multi, Paginador, baixarCsv } from "../components/ui";
+import { Abas, BarraDividida, Barras, Campo, Card, Chip, Detalhe, Estado, FaixasEspera, Gaveta, Kpi, Multi, Paginador, Sparkline, baixarCsv } from "../components/ui";
 import { data, dataHora, diasAtrasISO, hojeISO, int, mes, pct } from "../fmt";
 import { useApi } from "../hooks";
 
@@ -48,6 +48,8 @@ export default function Fila() {
 
   const params = { ...f, judicializada: f.judicializada || undefined };
   const opcoes = useApi<any>("/fila/opcoes");
+  const ultimas = useApi<Record<string, any>>("/importacoes/ultimas");
+  const atualizado = ultimas.dados?.fila?.referencia ?? ultimas.dados?.fila?.concluido_em;
   const resumo = useApi<any>(aba === "geral" || aba === "especialidades" ? "/fila/resumo" : null, params);
   const pacientes = useApi<any>(aba === "pacientes" ? "/fila/pacientes" : null, { ...params, pagina, por_pagina: 25 });
   const saidas = useApi<any>(aba === "saidas" ? "/fila/saidas" : null, { ...params, inicio: saidaIni, fim: saidaFim, pagina });
@@ -78,7 +80,7 @@ export default function Fila() {
     <>
       <Cabecalho
         titulo="Fila Cirúrgica"
-        sub={<>Recorte em {data(f.recorte)} · {ativos ? `${ativos} filtro(s) aplicado(s)` : "todos os filtros"}</>}
+        sub={<>{atualizado ? <>Atualizado em {dataHora(atualizado)} · </> : null}Recorte em {data(f.recorte)} · {ativos ? `${ativos} filtro(s) aplicado(s)` : "todos os filtros"}</>}
         acoes={
           <>
             <button onClick={() => window.print()}>Imprimir / PDF</button>
@@ -116,40 +118,56 @@ export default function Fila() {
         <Estado carregando={resumo.carregando} erro={resumo.erro} vazio={r && r.total === 0 && !ativos}>
           {r && (
             <>
-              <div className="grade-kpi">
-                <Kpi tom="destaque" rotulo="Pacientes em fila" valor={int(r.total)} detalhe={`Cirurgia ${int(r.aguardando_cirurgia)} · Melhora clínica ${int(r.aguardando_melhora)}`} />
-                <Kpi tom="alerta" rotulo={`Entradas até ${r.entradas_antigas.ate_ano}`} valor={int(r.entradas_antigas.total)} detalhe={`${pct(r.total ? (100 * r.entradas_antigas.total) / r.total : null)} da fila`}
+              <div className="grade-kpi grade-kpi-fila">
+                <Kpi tom="hero" rotulo="Pacientes em fila" valor={int(r.total)} detalhe="Solicitações em fila no recorte"
+                  info="Solicitações com status de espera (aguardando cirurgia ou melhora clínica) na data do recorte, com os filtros aplicados."
+                  extra={<>
+                    <Sparkline valores={r.evolucao.slice(-meses).map((e: any) => e.total)} />
+                    <BarraDividida classe="bd-hero" a={{ rotulo: "Cirurgia", valor: r.aguardando_cirurgia }} b={{ rotulo: "Melhora clínica", valor: r.aguardando_melhora }} />
+                  </>} />
+                <Kpi tom="alerta" rotulo={`Entradas até ${r.entradas_antigas.ate_ano}`} valor={int(r.entradas_antigas.total)} detalhe={`${pct(r.total ? (100 * r.entradas_antigas.total) / r.total : null)} da fila atual`}
+                  info={`Pacientes ainda em fila que entraram até ${r.entradas_antigas.ate_ano}. Mostra o estoque antigo que precisa de atenção.`}
                   acao={r.entradas_antigas.total ? { onClick: () => verCasos({ ano_entrada: (o.ano_entrada ?? []).filter((a: number) => a <= r.entradas_antigas.ate_ano).map(String) }) } : undefined} />
-                <Kpi rotulo="Mediana de espera" valor={<>{int(r.mediana_espera_dias)} <small>dias</small></>} detalhe="Tempo em fila no recorte" />
+                <Kpi rotulo="Distribuição por sexo" valor={int((r.sexo?.Masculino ?? 0) + (r.sexo?.Feminino ?? 0))} detalhe="Sexo informado"
+                  info="Pacientes em fila com sexo informado no SMSRio, divididos entre homens e mulheres."
+                  extra={<BarraDividida classe="bd-sexo" a={{ rotulo: "H", valor: r.sexo?.Masculino ?? 0 }} b={{ rotulo: "M", valor: r.sexo?.Feminino ?? 0 }} />} />
                 <Kpi rotulo="Pacientes até 18 anos" valor={int(r.ate_18_anos)} detalhe={`${pct(r.total ? (100 * r.ate_18_anos) / r.total : null)} da fila`}
+                  info="Pacientes em fila com até 18 anos completos na data do recorte, pela data de nascimento."
                   acao={r.ate_18_anos ? { onClick: () => verCasos({ idade_max: "18" }) } : undefined} />
-                <Kpi rotulo="Judicializados" valor={int(r.judicializados)} acao={r.judicializados ? { onClick: () => verCasos({ judicializada: "true" }) } : undefined} />
-                <Kpi rotulo="Especialidades" valor={int(r.especialidades)} detalhe="Com pacientes no recorte" />
+                <Kpi rotulo="Mediana de espera" valor={<>{int(r.mediana_espera_dias)} <small>dias</small></>} detalhe="Tempo em fila"
+                  info="Metade dos pacientes em fila espera menos que este número de dias e metade espera mais. Conta da data de entrada até o recorte." />
+                <Kpi rotulo="Judicializados" valor={int(r.judicializados)} detalhe="Com ação judicial"
+                  info="Pacientes em fila marcados como fila judicializada no SMSRio."
+                  acao={r.judicializados ? { onClick: () => verCasos({ judicializada: "true" }) } : undefined} />
+                <Kpi rotulo="Especialidades" valor={int(r.especialidades)} detalhe="Com pacientes no recorte"
+                  info="Quantidade de especialidades com pelo menos um paciente em fila." />
               </div>
               <div className="grade-2">
-                <Card titulo="Evolução da fila" subtitulo="Pacientes em fila no fim de cada mês · * mês em andamento"
+                <Card titulo="Evolução da fila" subtitulo="Pacientes em fila no fim de cada mês · * mês em andamento" ampliavel
+                  info="Estimativa histórica: conta quem já tinha entrado e ainda não tinha saído no último dia de cada mês. Encerramentos sem data de saída ficam de fora."
                   acoes={<select value={meses} onChange={(e) => setMeses(Number(e.target.value))} aria-label="Período"><option value={6}>6 meses</option><option value={12}>12 meses</option></select>}>
-                  <GraficoLinha dados={r.evolucao.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo series={[{ chave: "total", nome: "Em fila" }]} />
+                  {(g) => <GraficoLinha altura={g ? 460 : 260} dados={r.evolucao.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo series={[{ chave: "total", nome: "Em fila" }]} />}
                 </Card>
-                <Card titulo="Fluxo da fila" subtitulo="Entradas e saídas (encerramentos) por mês · * mês em andamento">
-                  <GraficoBarras dados={r.fluxo.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#C79A4B" }]} />
+                <Card titulo="Fluxo da fila" subtitulo="Entradas e saídas (encerramentos) por mês · * mês em andamento" ampliavel
+                  info="Entradas: solicitações pela data de entrada. Saídas: encerramentos (cirurgia realizada, óbito, sem indicação etc.) pela data da mudança de status.">
+                  {(g) => <GraficoBarras altura={g ? 460 : 260} dados={r.fluxo.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#C79A4B" }]} />}
                 </Card>
-                <Card titulo="Especialidades com maior fila" subtitulo="Pacientes e participação na fila · clique para filtrar"
+                <Card titulo="Especialidades com maior fila" subtitulo="Pacientes e participação na fila · clique para filtrar" ampliavel
+                  info="Pacientes em fila por especialidade e o percentual de cada uma no total."
                   acoes={r.por_especialidade.length > 8 && <button className="link" onClick={() => setTodasEsp(!todasEsp)}>{todasEsp ? "Menos linhas" : "Mais linhas"}</button>}>
-                  <Barras itens={(todasEsp ? r.por_especialidade : r.por_especialidade.slice(0, 8)).map((e: any) => ({
+                  {(g) => <Barras itens={(todasEsp || g ? r.por_especialidade : r.por_especialidade.slice(0, 8)).map((e: any) => ({
                     rotulo: e.especialidade, valor: e.total,
                     extra: <small className="muted"> ({Math.round((100 * e.total) / (r.total || 1))}%)</small>,
                     onClick: () => muda("especialidade", [e.especialidade]),
-                  }))} />
+                  }))} />}
                 </Card>
-                <Card titulo="Distribuição do tempo de espera" subtitulo="Pacientes em fila por tempo de espera · clique para ver os casos">
+                <Card titulo="Distribuição do tempo de espera" subtitulo="Pacientes em fila por tempo de espera · clique para ver os casos"
+                  info="Dias desde a data de entrada até o recorte. Verde até 90 dias, azul até 180, âmbar até 1 ano e vermelho acima de 1 ano.">
                   <FaixasEspera faixas={r.faixas_espera} onClick={(x) => verCasos({ espera_min: String(x.min), espera_max: x.max === null ? "" : String(x.max) })} />
                 </Card>
-                <Card titulo="Prioridade e sexo" className="largura-total">
-                  <div className="grade-2 sem-margem">
-                    <GraficoRosca dados={objParaLista(r.prioridade)} altura={220} />
-                    <GraficoRosca dados={objParaLista(r.sexo)} altura={220} />
-                  </div>
+                <Card titulo="Prioridade de risco" subtitulo="Classificação informada na regulação" ampliavel className="largura-total"
+                  info="Cor de prioridade informada no SMSRio. 'Sem informação' indica que o campo veio vazio.">
+                  {(g) => <GraficoRosca dados={objParaLista(r.prioridade)} altura={g ? 420 : 240} />}
                 </Card>
               </div>
             </>
