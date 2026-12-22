@@ -41,3 +41,15 @@ export const diasAtrasISO = (n: number) => {
   d.setDate(d.getDate() - n);
   return d.toLocaleDateString("sv-SE");
 };
+
+/** Primeiro dia do mês, n meses contando o atual (1 = este mês). */
+export function inicioMesesAtras(n: number) {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth() - (n - 1), 1).toLocaleDateString("sv-SE");
+}
+
+/** Último dia do mês anterior. */
+export function fimMesAnterior() {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), 0).toLocaleDateString("sv-SE");
+}

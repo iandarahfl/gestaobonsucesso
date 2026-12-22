@@ -3,8 +3,8 @@ import { api, podeObservar } from "../api";
 import { useAuth } from "../auth";
 import { GraficoBarras, GraficoLinha, GraficoRosca, objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
-import { Abas, BarraDividida, Barras, Campo, Card, Chip, Detalhe, Estado, FaixasEspera, Gaveta, Info, Kpi, Multi, Paginador, Sparkline, baixarCsv } from "../components/ui";
-import { data, dataHora, hojeISO, int, mes, pct } from "../fmt";
+import { Abas, BarraDividida, Barras, Campo, Card, Chip, Detalhe, Estado, FaixasEspera, Gaveta, Kpi, Multi, Paginador, Sparkline, Th, abreviaEsp, baixarCsv } from "../components/ui";
+import { data, dataHora, hojeISO, inicioMesesAtras, int, mes, pct } from "../fmt";
 import { useApi } from "../hooks";
 
 type Aba = "geral" | "especialidades" | "pacientes" | "saidas";
@@ -560,21 +560,3 @@ const ROTULO_ORDEM: Record<string, string> = {
   entrada: "Ordenados por data de entrada, agrupados por ano", espera: "Ordenados por tempo de espera", idade: "Ordenados por idade",
   especialidade: "Ordenados por especialidade", procedimento: "Ordenados por procedimento", posicao: "Ordenados pela posição no procedimento",
 };
-
-const abreviaEsp = (e: string) => (e ?? "").replace(/^CIRURGIA (DE |DA |DO )?/, "CIR. ");
-
-/** Cabeçalho de coluna que ordena a lista ao clicar. */
-function Th({ campo, ordem, onClick, info, children }: { campo: string; ordem: { campo: string; desc: boolean }; onClick: (c: string) => void; info?: string; children: React.ReactNode }) {
-  const ativa = ordem.campo === campo;
-  return (
-    <th className={`ordenavel ${ativa ? "ativa" : ""}`} onClick={() => onClick(campo)} aria-sort={ativa ? (ordem.desc ? "descending" : "ascending") : "none"}>
-      {children}{info && <Info texto={info} />}<span className="seta">{ativa ? (ordem.desc ? "▼" : "▲") : "↕"}</span>
-    </th>
-  );
-}
-
-/** Primeiro dia do mês, n meses contando o atual (1 = este mês). */
-function inicioMesesAtras(n: number) {
-  const d = new Date();
-  return new Date(d.getFullYear(), d.getMonth() - (n - 1), 1).toLocaleDateString("sv-SE");
-}

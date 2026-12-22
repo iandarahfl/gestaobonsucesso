@@ -57,6 +57,12 @@ def _suspensa(c: m.Cirurgia) -> bool:
     return c.status == "Cancelada" and STAND_BY not in (c.justificativa_cancelamento or "").upper()
 
 
+def _programada(c: m.Cirurgia) -> bool:
+    """Eletiva que estava no mapa: realizada, suspensa, atrasada ou agendada (stand by cancelado não conta)."""
+    return c.tipo != "Emergência" and c.status in ("Realizada", "Cancelada", "Atrasada", "Agendada") and not (
+        c.status == "Cancelada" and not _suspensa(c))
+
+
 def _minutos(c: m.Cirurgia) -> int | None:
     if c.status != "Realizada" or not c.entrada_sala or not c.saida_sala or c.saida_sala < c.entrada_sala:
         return None
@@ -103,8 +109,7 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
     regs = list(db.scalars(f.consulta()))
     realizadas = [c for c in regs if c.status == "Realizada"]
     suspensas = [c for c in regs if _suspensa(c)]
-    programadas = [c for c in regs if c.tipo != "Emergência" and c.status in ("Realizada", "Cancelada", "Atrasada", "Agendada")
-                   and not (c.status == "Cancelada" and not _suspensa(c))]
+    programadas = [c for c in regs if _programada(c)]
     pendentes = [c for c in regs if c.status == "Atrasada"]
     minutos = [(c, mi) for c in realizadas if (mi := _minutos(c)) is not None]
     usado = sum(mi + PREPARO_MIN for _, mi in minutos)
@@ -118,16 +123,23 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
     regs_ant = list(db.scalars(ant.consulta()))
     real_ant = sum(1 for c in regs_ant if c.status == "Realizada")
     susp_ant = sum(1 for c in regs_ant if _suspensa(c))
+    prog_ant = sum(1 for c in regs_ant if _programada(c))
+    min_ant = [mi for c in regs_ant if (mi := _minutos(c)) is not None]
+    usado_ant = sum(mi + PREPARO_MIN for mi in min_ant)
+    taxa_ant = round(100 * susp_ant / prog_ant, 1) if prog_ant else None
 
-    por_dia = defaultdict(lambda: {"realizadas": 0, "suspensas": 0})
+    por_dia = defaultdict(lambda: {"realizadas": 0, "suspensas": 0, "programadas": 0, "minutos": 0})
     for c in regs:
         k = c.data.isoformat()
         if c.status == "Realizada":
             por_dia[k]["realizadas"] += 1
+            por_dia[k]["minutos"] += (_minutos(c) or 0)
         elif _suspensa(c):
             por_dia[k]["suspensas"] += 1
+        if _programada(c):
+            por_dia[k]["programadas"] += 1
 
-    por_sala = defaultdict(lambda: {"realizadas": 0, "suspensas": 0, "minutos": 0})
+    por_sala = defaultdict(lambda: {"realizadas": 0, "suspensas": 0, "minutos": 0, "taxa_utilizacao": None})
     for c in regs:
         if c.status == "Realizada":
             por_sala[c.sala]["realizadas"] += 1
@@ -135,6 +147,10 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
             por_sala[c.sala]["suspensas"] += 1
     for c, mi in minutos:
         por_sala[c.sala]["minutos"] += mi
+    for nome, v in por_sala.items():
+        disp = _minutos_disponiveis(db, f.inicio, f.fim, {nome})
+        if disp:
+            v["taxa_utilizacao"] = round(100 * (v["minutos"] + PREPARO_MIN * v["realizadas"]) / disp, 1)
 
     por_esp = defaultdict(lambda: {"realizadas": 0, "suspensas": 0})
     for c in regs:
@@ -162,12 +178,16 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
         "realizadas": len(realizadas),
         "realizadas_variacao": var(len(realizadas), real_ant),
         "programadas": len(programadas),
+        "programadas_variacao": var(len(programadas), prog_ant),
+        "eletivas_realizadas": sum(1 for c in realizadas if c.tipo != "Emergência"),
         "suspensas": len(suspensas),
         "suspensas_variacao": var(len(suspensas), susp_ant),
         "taxa_suspensao": round(100 * len(suspensas) / len(programadas), 1) if programadas else None,
+        "taxa_suspensao_anterior": taxa_ant,
         "pendentes_registro": len(pendentes),
         "emergencias": sum(1 for c in realizadas if c.tipo == "Emergência"),
         "minutos_utilizados": usado,
+        "minutos_utilizados_variacao": var(usado, usado_ant),
         "minutos_disponiveis": disponivel,
         "taxa_utilizacao": round(100 * usado / disponivel, 1) if disponivel else None,
         "duracao_media_min": round(sum(mi for _, mi in minutos) / len(minutos)) if minutos else None,
@@ -183,24 +203,44 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
     }
 
 
+ORDENACOES = {
+    "data": lambda c: (c.data, c.sala or "", c.entrada_sala or datetime.min),
+    "sala": lambda c: (c.sala or "", c.data, c.entrada_sala or datetime.min),
+    "especialidade": lambda c: (c.especialidade or "", c.data),
+    "duracao": lambda c: (_minutos(c) or -1, c.data),
+    "status": lambda c: (c.status or "", c.data),
+    "motivo": lambda c: (c.justificativa_cancelamento or "", c.data),
+}
+
+
 @router.get("/registros")
 def registros(
     f: Filtros = Depends(),
+    grupo: str = Query("todos", pattern="^(todos|realizadas|suspensas)$"),
     pagina_n: int = Query(1, alias="pagina", ge=1),
-    por_pagina: int = Query(25, ge=5, le=200),
+    por_pagina: int = Query(25, ge=5, le=10000),
+    ordenar: str = Query("data", pattern="^(" + "|".join(ORDENACOES) + ")$"),
+    desc: bool = True,
     u: m.Usuario = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ):
-    C = m.Cirurgia
-    regs = db.scalars(f.consulta().order_by(C.data.desc(), C.sala, C.entrada_sala)).all()
+    regs = list(db.scalars(f.consulta()))
+    if grupo == "realizadas":
+        regs = [c for c in regs if c.status == "Realizada"]
+    elif grupo == "suspensas":
+        regs = [c for c in regs if _suspensa(c)]
+    # Data mais recente primeiro, mas dentro do dia na ordem das salas e horários.
+    regs.sort(key=lambda c: (c.sala or "", c.entrada_sala or datetime.min))
+    regs.sort(key=lambda c: ORDENACOES[ordenar](c)[0], reverse=desc)
+    res = pagina(regs, pagina_n, por_pagina)
     ident = ve_identificacao(u)
-    itens = [
+    res["itens"] = [
         {"id": c.id, "data": c.data, "sala": c.sala, "especialidade": c.especialidade,
          "paciente": c.paciente if ident else mascarar_nome(c.paciente), "prontuario": c.prontuario if ident else None,
          "procedimento": c.procedimento, "lateralidade": c.lateralidade, "status": c.status, "tipo": c.tipo,
-         "entrada_sala": c.entrada_sala, "saida_sala": c.saida_sala, "duracao_min": _minutos(c),
+         "complexidade": c.complexidade, "entrada_sala": c.entrada_sala, "saida_sala": c.saida_sala, "duracao_min": _minutos(c),
          "cirurgioes": c.cirurgioes, "anestesistas": c.anestesistas,
          "justificativa": c.justificativa_cancelamento, "posicao_fila": c.posicao_fila, "sem_fila": c.sem_fila}
-        for c in regs
+        for c in res["itens"]
     ]
-    return pagina(itens, pagina_n, por_pagina)
+    return res

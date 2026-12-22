@@ -103,8 +103,8 @@ export function Sparkline({ valores, largura = 120, altura = 34 }: { valores: nu
   const min = Math.min(...valores), max = Math.max(...valores), amp = max - min || 1;
   const pts = valores.map((v, i) => `${(i / (valores.length - 1)) * (largura - 4) + 2},${altura - 3 - ((v - min) / amp) * (altura - 6)}`);
   return (
-    <svg className="sparkline" width={largura} height={altura} viewBox={`0 0 ${largura} ${altura}`} aria-hidden>
-      <polyline points={pts.join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <svg className="sparkline" width={largura} height={altura} viewBox={`0 0 ${largura} ${altura}`} preserveAspectRatio="none" aria-hidden>
+      <polyline points={pts.join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       <circle cx={pts[pts.length - 1].split(",")[0]} cy={pts[pts.length - 1].split(",")[1]} r="3" fill="currentColor" />
     </svg>
   );
@@ -307,3 +307,16 @@ export function FaixasEspera({ faixas, onClick }: {
     </div>
   );
 }
+
+export const abreviaEsp = (e: string) => (e ?? "").replace(/^CIRURGIA (DE |DA |DO )?/, "CIR. ");
+
+/** Cabeçalho de coluna que ordena a lista ao clicar. */
+export function Th({ campo, ordem, onClick, info, children }: { campo: string; ordem: { campo: string; desc: boolean }; onClick: (c: string) => void; info?: string; children: ReactNode }) {
+  const ativa = ordem.campo === campo;
+  return (
+    <th className={`ordenavel ${ativa ? "ativa" : ""}`} onClick={() => onClick(campo)} aria-sort={ativa ? (ordem.desc ? "descending" : "ascending") : "none"}>
+      {children}{info && <Info texto={info} />}<span className="seta">{ativa ? (ordem.desc ? "▼" : "▲") : "↕"}</span>
+    </th>
+  );
+}
+

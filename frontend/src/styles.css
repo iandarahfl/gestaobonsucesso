@@ -439,3 +439,18 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .barras.motivos .barra-preench.tom-alerta { background: #c79a4b; }
 .barras-valor-largo .barra-linha { grid-template-columns: minmax(150px, 40%) 1fr 170px; }
 .lista-fila .chip { white-space: nowrap; }
+
+/* Centro Cirúrgico */
+.kpi { position: relative; }
+.kpi:not(.kpi-hero) .sparkline { display: block; margin-top: 8px; color: var(--verde); }
+.kpi-perigo .sparkline { color: #c97b72; }
+.kpi .kpi-valor, .kpi .kpi-rotulo { padding-right: 0; }
+.kpi:not(.kpi-hero) .sparkline { width: 100%; height: 26px; }
+.kpi-hero .kpi-var.var-bom { color: #bfe3cf; }
+.kpi-hero .kpi-var.var-ruim { color: #f3c2bb; }
+.campo-atalhos { align-self: flex-end; }
+.linha-sem-ficha { cursor: default !important; }
+.linha-sem-ficha:hover td b { text-decoration: none; }
+.destaque-numero { display: flex; flex-direction: column; gap: 4px; padding: 18px 4px; }
+.destaque-numero b { font-size: 40px; color: var(--azul); line-height: 1; }
+.destaque-numero span { color: var(--texto-2); font-size: 13px; }
