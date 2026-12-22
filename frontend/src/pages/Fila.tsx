@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api, podeObservar } from "../api";
 import { useAuth } from "../auth";
 import { GraficoBarras, GraficoLinha, GraficoRosca, objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
-import { Abas, BarraDividida, Barras, Campo, Card, Chip, Detalhe, Estado, FaixasEspera, Gaveta, Kpi, Multi, Paginador, Sparkline, baixarCsv } from "../components/ui";
+import { Abas, BarraDividida, Barras, Campo, Card, Chip, Detalhe, Estado, FaixasEspera, Gaveta, Info, Kpi, Multi, Paginador, Sparkline, baixarCsv } from "../components/ui";
 import { data, dataHora, diasAtrasISO, hojeISO, int, mes, pct } from "../fmt";
 import { useApi } from "../hooks";
 
@@ -52,7 +52,9 @@ export default function Fila() {
   const ultimas = useApi<Record<string, any>>("/importacoes/ultimas");
   const atualizado = ultimas.dados?.fila?.referencia ?? ultimas.dados?.fila?.concluido_em;
   const resumo = useApi<any>(aba === "geral" || aba === "especialidades" ? "/fila/resumo" : null, params);
-  const pacientes = useApi<any>(aba === "pacientes" ? "/fila/pacientes" : null, { ...params, pagina, por_pagina: 25 });
+  const [ordem, setOrdem] = useState<{ campo: string; desc: boolean }>({ campo: "entrada", desc: false });
+  const [porPagina, setPorPagina] = useState(25);
+  const pacientes = useApi<any>(aba === "pacientes" ? "/fila/pacientes" : null, { ...params, pagina, por_pagina: porPagina, ordenar: ordem.campo, desc: ordem.desc });
   const saidas = useApi<any>(aba === "saidas" ? "/fila/saidas" : null, { ...params, inicio: saidaIni, fim: saidaFim, pagina });
 
   const muda = (k: keyof typeof f, v: any) => {
@@ -71,11 +73,16 @@ export default function Fila() {
   const o = opcoes.dados ?? {};
 
   async function exportar() {
-    const d = await api<any>("/fila/pacientes", { params: { ...params, por_pagina: 200, pagina: 1 } });
+    const lote = { ...params, por_pagina: 10000, ordenar: ordem.campo, desc: ordem.desc };
+    const d = await api<any>("/fila/pacientes", { params: { ...lote, pagina: 1 } });
     let itens = d.itens;
-    for (let p = 2; p <= d.paginas; p++) itens = itens.concat((await api<any>("/fila/pacientes", { params: { ...params, por_pagina: 200, pagina: p } })).itens);
+    for (let p = 2; p <= d.paginas; p++) itens = itens.concat((await api<any>("/fila/pacientes", { params: { ...lote, pagina: p } })).itens);
     baixarCsv(`fila-cirurgica-${f.recorte}.csv`, itens);
   }
+  const ordenarPor = (campo: string) => {
+    setOrdem((o) => ({ campo, desc: o.campo === campo ? !o.desc : campo === "espera" || campo === "idade" }));
+    setPagina(1);
+  };
 
   return (
     <>
@@ -218,7 +225,7 @@ export default function Fila() {
 
       {aba === "pacientes" && (
         <Card titulo="Pacientes em fila"
-          subtitulo={<>Ordenados por data de entrada. Clique na linha para abrir a ficha.
+          subtitulo={<>{ROTULO_ORDEM[ordem.campo]}{ordem.desc ? " (decrescente)" : ""} · clique na linha para abrir a ficha.
             {ativos > 0 && <span className="filtro-ativo"> Filtro aplicado: {[
               ...f.especialidade, ...f.procedimento, ...(f.ano_entrada.length ? [`entrada em ${f.ano_entrada.join(", ")}`] : []),
               ...(f.judicializada === "true" ? ["judicializados"] : []), ...atalhos.map((k) => ROTULO_ATALHO[k](f[k])),
@@ -227,32 +234,64 @@ export default function Fila() {
           <Estado carregando={pacientes.carregando} erro={pacientes.erro}>
             {pacientes.dados && (
               <>
+                <div className="legenda-lista">
+                  <span><i className="amostra antiga" /> Entrada até {pacientes.dados.ano_antigo}</span>
+                  <span><i className="amostra judicial" /> Judicializado</span>
+                  <span>Clique no título da coluna para ordenar</span>
+                </div>
                 <div className="tabela-rolagem">
-                  <table className="tabela clicavel">
-                    <thead><tr><th>Ordem</th><th>Paciente</th><th>CNS</th><th>Idade</th><th>Sexo</th><th>Procedimento</th><th>Especialidade</th><th>Entrada</th><th>Espera</th><th>CID</th><th>Prioridade</th><th>Status</th><th>Obs.</th></tr></thead>
+                  <table className="tabela lista-fila">
+                    <thead><tr>
+                      <Th campo="posicao" ordem={ordem} onClick={ordenarPor} info="Posição do paciente na fila do procedimento no SMSRio. Pacientes de procedimentos diferentes podem ter a mesma posição.">Posição</Th>
+                      <th>Paciente</th><th>CNS</th>
+                      <Th campo="idade" ordem={ordem} onClick={ordenarPor}>Idade</Th><th>Sexo</th>
+                      <Th campo="procedimento" ordem={ordem} onClick={ordenarPor}>Procedimento</Th>
+                      <Th campo="especialidade" ordem={ordem} onClick={ordenarPor}>Especialidade</Th>
+                      <Th campo="entrada" ordem={ordem} onClick={ordenarPor}>Entrada</Th>
+                      <Th campo="espera" ordem={ordem} onClick={ordenarPor}>Espera</Th>
+                      <th>CID</th><th>Prioridade</th><th>Status</th><th className="col-obs">Obs.</th>
+                    </tr></thead>
                     <tbody>
-                      {pacientes.dados.itens.map((p: any) => (
-                        <tr key={p.id} onClick={() => setFichaId(p.id)}>
-                          <td>{p.ordem ?? "—"}</td>
-                          <td><b>{p.nome}</b>{p.judicializada && <Chip tom="perigo">Judicial</Chip>}</td>
-                          <td className="mono">{p.cns ?? "—"}</td>
-                          <td>{p.idade ?? "—"}</td>
-                          <td>{p.sexo?.[0] ?? "—"}</td>
-                          <td className="trunc" title={p.procedimento}>{p.procedimento}</td>
-                          <td>{p.especialidade}</td>
-                          <td>{data(p.data_entrada)}</td>
-                          <td><Chip tom={p.espera_dias > 365 ? "perigo" : p.espera_dias > 180 ? "alerta" : "neutro"}>{int(p.espera_dias)} d</Chip></td>
-                          <td>{p.cid}</td>
-                          <td><Chip tom={tomPrioridade(p.prioridade)}>{p.prioridade ?? "—"}</Chip></td>
-                          <td>{p.situacao === "melhora_clinica" ? "Melhora clínica" : "Aguardando cirurgia"}</td>
-                          <td>{p.observacoes ? <Chip tom="info">{p.observacoes}</Chip> : ""}</td>
-                        </tr>
-                      ))}
+                      {pacientes.dados.itens.map((p: any, i: number, lista: any[]) => {
+                        const ano = Number(String(p.data_entrada).slice(0, 4));
+                        const novoBloco = ordem.campo === "entrada" && (i === 0 || Number(String(lista[i - 1].data_entrada).slice(0, 4)) !== ano);
+                        const n = pacientes.dados.por_ano[String(ano)] ?? 0;
+                        return (
+                          <Fragment key={p.id}>
+                            {novoBloco && <tr className="bloco-ano"><td colSpan={13}><b>{ano}</b> {int(n)} paciente{n === 1 ? "" : "s"} no bloco</td></tr>}
+                            <tr className={`linha-paciente ${ano <= pacientes.dados.ano_antigo ? "antiga" : ""} ${p.judicializada ? "judicial" : ""}`} onClick={() => setFichaId(p.id)} title="Abrir ficha do paciente">
+                              <td className="num">{p.ordem ?? "—"}</td>
+                              <td><b>{p.nome}</b>{p.judicializada && <Chip tom="perigo">Judicial</Chip>}</td>
+                              <td className="mono">{p.cns ?? "—"}</td>
+                              <td><span className="etiqueta">{p.idade ?? "—"} anos</span></td>
+                              <td><span className={`etiqueta sexo-${p.sexo?.[0] ?? "x"}`}>{p.sexo?.[0] === "M" ? "H" : p.sexo?.[0] === "F" ? "M" : "—"}</span></td>
+                              <td className="trunc" title={p.procedimento}>{p.procedimento}</td>
+                              <td className="sem-quebra" title={p.especialidade}>{abreviaEsp(p.especialidade)}</td>
+                              <td>{data(p.data_entrada)}</td>
+                              <td><Chip tom={p.espera_dias > 365 ? "perigo" : p.espera_dias > 180 ? "alerta" : "neutro"}>{int(p.espera_dias)} d</Chip></td>
+                              <td>{p.cid}</td>
+                              <td><Chip tom={tomPrioridade(p.prioridade)}>{p.prioridade ?? "—"}</Chip></td>
+                              <td className="sem-quebra">{p.situacao === "melhora_clinica" ? "Melhora clínica" : "Aguardando cirurgia"}</td>
+                              <td className="col-obs"><span className={`icone-obs ${p.observacoes ? "tem" : ""}`} title={p.observacoes ? `${p.observacoes} observação(ões)` : "Sem observações · abrir ficha"}>
+                                <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 4h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+                                {p.observacoes > 0 && <b>{p.observacoes}</b>}
+                              </span></td>
+                            </tr>
+                          </Fragment>
+                        );
+                      })}
                       {pacientes.dados.itens.length === 0 && <tr><td colSpan={13} className="vazio">Nenhum paciente com estes filtros.</td></tr>}
                     </tbody>
                   </table>
                 </div>
-                <Paginador {...pacientes.dados} onChange={setPagina} />
+                <div className="rodape-lista">
+                  <label className="muted">Linhas por página{" "}
+                    <select value={porPagina} onChange={(e) => { setPorPagina(Number(e.target.value)); setPagina(1); }}>
+                      {[25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </label>
+                  <Paginador {...pacientes.dados} onChange={setPagina} />
+                </div>
               </>
             )}
           </Estado>
@@ -423,5 +462,22 @@ function MatrizAno({ r, onCelula }: { r: any; onCelula: (esp: string, ano: numbe
         </tfoot>
       </table>
     </div>
+  );
+}
+
+const ROTULO_ORDEM: Record<string, string> = {
+  entrada: "Ordenados por data de entrada, agrupados por ano", espera: "Ordenados por tempo de espera", idade: "Ordenados por idade",
+  especialidade: "Ordenados por especialidade", procedimento: "Ordenados por procedimento", posicao: "Ordenados pela posição no procedimento",
+};
+
+const abreviaEsp = (e: string) => (e ?? "").replace(/^CIRURGIA (DE |DA |DO )?/, "CIR. ");
+
+/** Cabeçalho de coluna que ordena a lista ao clicar. */
+function Th({ campo, ordem, onClick, info, children }: { campo: string; ordem: { campo: string; desc: boolean }; onClick: (c: string) => void; info?: string; children: React.ReactNode }) {
+  const ativa = ordem.campo === campo;
+  return (
+    <th className={`ordenavel ${ativa ? "ativa" : ""}`} onClick={() => onClick(campo)} aria-sort={ativa ? (ordem.desc ? "descending" : "ascending") : "none"}>
+      {children}{info && <Info texto={info} />}<span className="seta">{ativa ? (ordem.desc ? "▼" : "▲") : "↕"}</span>
+    </th>
   );
 }

@@ -156,8 +156,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
   padding: 8px 10px; border-bottom: 1px solid var(--borda); white-space: nowrap; position: sticky; top: 0;
 }
 .tabela td { padding: 8px 10px; border-bottom: 1px solid #edf1ef; vertical-align: top; }
-.tabela tr.clicavel { cursor: pointer; }
-.tabela tr.clicavel:hover td { background: #f1f6f3; }
+.tabela tr.clicavel, .tabela.clicavel tbody tr, .linha-paciente { cursor: pointer; }
+.tabela tr.clicavel:hover td, .tabela.clicavel tbody tr:hover td { background: #f1f6f3; }
 .tabela td.vazio, .vazio { text-align: center; color: var(--texto-2); padding: 24px; }
 .tabela .trunc, .trunc { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabela td.num, .tabela th.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -391,3 +391,35 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .matriz td.matriz-total, .matriz tfoot td { font-weight: 700; }
 .matriz tfoot td { border-top: 2px solid var(--borda); background: var(--fundo); }
 .matriz td:first-child.celula-clicavel:hover { text-decoration: underline; background: transparent; }
+
+/* Lista de pacientes em fila */
+.legenda-lista { display: flex; flex-wrap: wrap; gap: 18px; font-size: 12px; color: var(--texto-2); margin-bottom: 10px; }
+.legenda-lista span { display: inline-flex; align-items: center; gap: 6px; }
+.amostra { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.amostra.antiga { background: #f6ecd8; border: 1px solid #d9b77a; }
+.amostra.judicial { background: var(--perigo-fundo); border: 1px solid #d9a29b; }
+.lista-fila th.ordenavel { cursor: pointer; user-select: none; white-space: nowrap; }
+.lista-fila th.ordenavel:hover { color: var(--azul); }
+.lista-fila th .seta { margin-left: 5px; font-size: 10px; color: #a9b7b1; }
+.lista-fila th.ativa { color: var(--azul); }
+.lista-fila th.ativa .seta { color: var(--azul); }
+.lista-fila td { vertical-align: middle; transition: background .12s; }
+.linha-paciente.antiga td { background: #fbf5e9; }
+.linha-paciente.judicial td:first-child { box-shadow: inset 3px 0 0 var(--perigo); }
+.linha-paciente:hover td { background: #e3eee9 !important; }
+.linha-paciente:hover td b { color: var(--azul); text-decoration: underline; text-underline-offset: 2px; }
+.bloco-ano td { background: var(--azul); color: #dbe8e2; font-size: 12px; padding: 7px 10px; position: sticky; left: 0; }
+.bloco-ano td b { color: #fff; font-size: 13.5px; margin-right: 8px; }
+.etiqueta { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #e9eff3; color: #3f6a86; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.etiqueta.sexo-M { background: #e6edf4; color: #4f6f8f; }
+.etiqueta.sexo-F { background: #f6e8ec; color: #9b4f64; }
+.sem-quebra { white-space: nowrap; }
+.col-obs { position: sticky; right: 0; background: var(--superficie); box-shadow: -6px 0 8px -6px rgba(31, 52, 46, .18); text-align: center; }
+.lista-fila thead th.col-obs { background: #f6f8f7; z-index: 2; }
+.icone-obs { display: inline-flex; align-items: center; gap: 3px; padding: 4px 6px; border-radius: 7px; color: #a9b7b1; border: 1px solid transparent; }
+.icone-obs.tem { color: var(--azul); background: var(--verde-claro); border-color: #c5d8cf; }
+.icone-obs b { font-size: 11.5px; }
+.linha-paciente:hover .icone-obs { color: var(--azul); border-color: #b9cfc5; background: #fff; }
+.rodape-lista { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rodape-lista .paginador { flex: 1; }
+.rodape-lista select { margin-left: 6px; padding: 4px 8px; }

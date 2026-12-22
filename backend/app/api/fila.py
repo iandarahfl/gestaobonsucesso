@@ -5,7 +5,7 @@ from datetime import date
 from statistics import median
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import models as m
@@ -192,18 +192,39 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
     }
 
 
+ORDENACOES = {
+    "entrada": lambda r, d: (r.data_entrada, r.ordem_fila or 0),
+    "espera": lambda r, d: (_espera(r, d), -(r.ordem_fila or 0)),
+    "idade": lambda r, d: (_idade(r.data_nascimento, d) or -1, r.data_entrada),
+    "especialidade": lambda r, d: (r.especialidade, r.data_entrada),
+    "procedimento": lambda r, d: (r.procedimento, r.ordem_fila or 0),
+    "posicao": lambda r, d: (r.ordem_fila or 10**9, r.data_entrada),
+}
+
+
 @router.get("/pacientes")
 def pacientes(
     f: Filtros = Depends(),
     pagina_n: int = Query(1, alias="pagina", ge=1),
-    por_pagina: int = Query(25, ge=5, le=200),
+    por_pagina: int = Query(25, ge=5, le=10000),
+    ordenar: str = Query("entrada", pattern="^(" + "|".join(ORDENACOES) + ")$"),
+    desc: bool = False,
     u: m.Usuario = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ):
     d = f.recorte
-    fila = sorted(_filtrar_fila(_carregar(db, f), f), key=lambda r: (r.data_entrada, r.ordem_fila or 0))
+    F = m.FilaCirurgica
+    # Só quem pode estar em fila na data do recorte vem do banco (o resto do filtro é feito abaixo).
+    q = f.aplicar(select(F).where(F.data_entrada <= d, or_(F.data_saida.is_(None), F.data_saida > d)))
+    fila = sorted(_filtrar_fila(list(db.scalars(q)), f), key=lambda r: ORDENACOES[ordenar](r, d), reverse=desc)
+    por_ano = Counter(r.data_entrada.year for r in fila)
+    res = pagina(fila, pagina_n, por_pagina)
+    ids = [r.id for r in res["itens"]]
+    obs = dict(db.execute(
+        select(m.FilaObservacao.fila_id, func.count()).where(m.FilaObservacao.fila_id.in_(ids)).group_by(m.FilaObservacao.fila_id)
+    ).all()) if ids else {}
     ident = ve_identificacao(u)
-    linhas = [
+    res["itens"] = [
         {
             "id": r.id,
             "ordem": r.ordem_fila,
@@ -220,11 +241,13 @@ def pacientes(
             "prioridade": r.prioridade,
             "situacao": r.situacao,
             "judicializada": r.judicializada,
-            "observacoes": len(r.observacoes),
+            "observacoes": obs.get(r.id, 0),
         }
-        for r in fila
+        for r in res["itens"]
     ]
-    return pagina(linhas, pagina_n, por_pagina)
+    res["por_ano"] = {str(a): n for a, n in sorted(por_ano.items())}
+    res["ano_antigo"] = d.year - 2
+    return res
 
 
 @router.get("/saidas")
