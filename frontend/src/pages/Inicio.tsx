@@ -2,6 +2,8 @@ import { Link } from "react-router-dom";
 import { Cabecalho } from "../components/Layout";
 import { dataHora, int, pct } from "../fmt";
 import { useApi } from "../hooks";
+import { useAuth } from "../auth";
+import { SLOGAN } from "../marca";
 import { inicioMesISO, hojeISO } from "../fmt";
 
 const NOMES: Record<string, string> = {
@@ -13,7 +15,21 @@ const NOMES: Record<string, string> = {
   internacoes: "Internações (e-SUS)",
 };
 
+function saudacao() {
+  const h = new Date().getHours();
+  return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+}
+
+function hojeExtenso() {
+  const t = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+const desatualizado = (iso?: string) => !!iso && Date.now() - new Date(iso).getTime() > 26 * 3600 * 1000;
+
 export default function Inicio() {
+  const { usuario } = useAuth();
+  const primeiroNome = usuario?.nome?.split(" ")[0];
   const fila = useApi<any>("/fila/resumo");
   const centro = useApi<any>("/centro/resumo", { inicio: inicioMesISO(), fim: hojeISO() });
   const leitos = useApi<any>("/leitos/mapa");
@@ -22,9 +38,15 @@ export default function Inicio() {
 
   return (
     <>
-      <div className="faixa-inicio" style={{ backgroundImage: "url(/marca/banner.svg?v=2)" }} />
-      <Cabecalho titulo="Visão geral" sub="Resumo dos três painéis com os dados da última importação." />
-      <div className="grade-3">
+      <section className="faixa-inicio">
+        <div>
+          <p className="faixa-data">{hojeExtenso()}</p>
+          <h1>{saudacao()}{primeiroNome ? `, ${primeiroNome}` : ""}</h1>
+          <p className="faixa-slogan">{SLOGAN}</p>
+        </div>
+      </section>
+      <Cabecalho titulo="Panorama do hospital" sub="Principais indicadores de cada módulo, com os dados da última importação." />
+      <div className="grade-3 grade-paineis">
         <Link to="/fila" className="painel-link">
           <h3>Fila Cirúrgica</h3>
           <p className="muted">Espera, especialidades, pacientes e saídas.</p>
@@ -45,7 +67,7 @@ export default function Inicio() {
         </Link>
       </div>
       <section className="card">
-        <header className="card-cab"><h2>Última atualização de cada relatório</h2></header>
+        <header className="card-cab"><h2>Atualização dos dados</h2><span className="muted">Relatórios do SMSRio e do e-SUS importados no sistema</span></header>
         <table className="tabela">
           <thead><tr><th>Relatório</th><th>Importado em</th><th>Arquivo</th><th>Registros</th></tr></thead>
           <tbody>
@@ -54,7 +76,7 @@ export default function Inicio() {
               return (
                 <tr key={k}>
                   <td>{nome}</td>
-                  <td>{i ? dataHora(i.concluido_em) : <span className="chip chip-alerta">Nunca importado</span>}</td>
+                  <td>{i ? <>{dataHora(i.concluido_em)} {desatualizado(i.concluido_em) && <span className="chip chip-alerta">há mais de 1 dia</span>}</> : <span className="chip chip-alerta">Nunca importado</span>}</td>
                   <td className="muted">{i?.arquivo_nome ?? "—"}</td>
                   <td>{i ? int(i.linhas_lidas) : "—"}</td>
                 </tr>

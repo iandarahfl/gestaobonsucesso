@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 200" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="predio" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".02"/>
+    </linearGradient>
+    <pattern id="janelas" width="20" height="22" patternUnits="userSpaceOnUse">
+      <rect x="5" y="6" width="9" height="10" rx="1.5" fill="#fff" opacity=".12"/>
+    </pattern>
+  </defs>
+  <path d="M0 150h300l16-24 22 42 20-64 18 46 14-14h510" fill="none" stroke="#A9CBBB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>
+  <g transform="translate(560 40)">
+    <rect x="0" y="70" width="110" height="90" fill="url(#predio)"/><rect x="0" y="70" width="110" height="90" fill="url(#janelas)"/>
+    <rect x="122" y="10" width="140" height="150" fill="url(#predio)"/><rect x="122" y="10" width="140" height="150" fill="url(#janelas)"/>
+    <rect x="274" y="90" width="66" height="70" fill="url(#predio)"/><rect x="274" y="90" width="66" height="70" fill="url(#janelas)"/>
+    <g transform="translate(174 -26)"><rect width="36" height="36" rx="8" fill="#fff" opacity=".85"/><path d="M14 6h8v8h8v8h-8v8h-8v-8H6v-8h8z" fill="#3D5950"/></g>
+  </g>
+</svg>

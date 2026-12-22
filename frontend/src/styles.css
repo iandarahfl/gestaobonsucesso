@@ -59,7 +59,15 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
   position: sticky; top: 0; height: 100vh; padding: 18px 12px;
 }
 .marca { padding: 4px 8px 20px; }
-.marca img { width: 100%; max-width: 200px; display: block; }
+.marca-bloco { display: flex; align-items: center; gap: 11px; }
+.marca-bloco img { width: 42px; height: 42px; flex: none; }
+.marca-nome { font-size: 20px; font-weight: 700; color: var(--escuro); line-height: 1.1; }
+.marca-nome b { color: #5e8c76; }
+.marca-hospital { font-size: 11.5px; color: var(--texto-2); margin-top: 3px; white-space: nowrap; }
+.marca-bloco.claro .marca-hospital { font-size: 10.5px; }
+.marca-bloco.claro .marca-nome { color: #fff; }
+.marca-bloco.claro .marca-nome b { color: #a9cbbb; }
+.marca-bloco.claro .marca-hospital { color: #b9d0c6; letter-spacing: .01em; }
 .lateral nav { display: flex; flex-direction: column; gap: 2px; flex: 1; overflow-y: auto; }
 .grupo { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #93ada3; padding: 14px 10px 6px; }
 .lateral nav a {
@@ -206,9 +214,13 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 
 /* Início */
 .faixa-inicio {
-  background: var(--azul) url(/marca/banner.svg?v=2) center 40% / cover no-repeat; border-radius: 14px;
-  aspect-ratio: 1600 / 340; max-height: 240px; width: 100%; margin-bottom: 18px;
+  display: flex; align-items: center; min-height: 112px; padding: 18px 28px; margin-bottom: 22px; border-radius: 12px; color: #fff;
+  background: url(/marca/faixa.svg?v=2) right bottom / auto 100% no-repeat, linear-gradient(120deg, var(--escuro) 0%, var(--azul) 60%, #557a6c 100%);
 }
+.faixa-inicio h1 { color: #fff; font-size: 24px; margin: 2px 0 4px; }
+.faixa-data { margin: 0; font-size: 12px; letter-spacing: .06em; color: #b9d6c9; }
+.faixa-slogan { margin: 0; font-size: 14px; color: #e3ece8; }
+.grade-paineis { margin-bottom: 16px; }
 .painel-link {
   display: block; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio);
   padding: 16px; box-shadow: var(--sombra); color: var(--texto); transition: border-color .15s, transform .15s;
@@ -275,7 +287,9 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .login-arte-texto strong { display: block; font-size: clamp(40px, 5vw, 64px); font-weight: 800; line-height: 1.1; margin: 10px 0 14px; }
 .login-arte-texto p { margin: 0; font-size: clamp(17px, 1.6vw, 22px); color: #e3ece8; line-height: 1.4; }
 .login-caixa { display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 48px; max-width: 460px; width: 100%; margin: 0 auto; }
-.login-logo { width: 240px; margin-bottom: 12px; }
+.login-logo { margin-bottom: 14px; }
+.login-logo .marca-nome { font-size: 24px; }
+.login-logo img { width: 50px; height: 50px; }
 .login-caixa label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--texto-2); }
 .login-caixa input { padding: 10px 12px; }
 .login-caixa button.primario { padding: 11px; font-weight: 600; }

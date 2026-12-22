@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { ROTULO_PERFIL, podeImportar } from "../api";
 import { useAuth } from "../auth";
+import Marca from "./Marca";
 
 const ICONES: Record<string, string> = {
   inicio: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
@@ -34,7 +35,7 @@ export default function Layout() {
     <div className="app">
       <aside className="lateral">
         <div className="marca">
-          <img src="/marca/logo-claro.svg?v=2" alt="Gestão HGB · Hospital Geral de Bonsucesso" />
+          <Marca claro />
         </div>
         <nav>
           <div className="grupo">Assistencial</div>

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../auth";
 import { SLOGAN } from "../marca";
+import Marca from "../components/Marca";
 
 export default function Login() {
   const { entrar } = useAuth();
@@ -32,7 +33,7 @@ export default function Login() {
         </div>
       </div>
       <form className="login-caixa" onSubmit={enviar}>
-        <img src="/marca/logo.svg?v=2" alt="Gestão HGB · Hospital Geral de Bonsucesso" className="login-logo" />
+        <div className="login-logo"><Marca /></div>
         <h1>Acesso ao painel</h1>
         <p className="sub">Use o e-mail e a senha cadastrados pelo administrador do sistema.</p>
         <label>
