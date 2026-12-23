@@ -26,9 +26,9 @@ export const FONTES: Fonte[] = [
   },
   {
     tipo: "cirurgias", nome: "Salas cirúrgicas", origem: "SMSRio", link: "https://web2.smsrio.org/hospitalar/salasCirurgicas/#/extracao-dados-periodo",
-    arquivo: "ExtracaoPeriodoSalasCirurgicas.xls", limite: "Até 7 dias por arquivo",
-    primeira: "Exporte blocos de 7 dias desde 1º de janeiro do ano anterior (ou desde quando quiser ter histórico) e envie todos os arquivos de uma vez.",
-    rotina: "Todo dia, os últimos 7 dias até hoje. O sistema substitui os dias do arquivo, então as cirurgias \"Atrasadas\" que foram fechadas depois são corrigidas.",
+    arquivo: "ExtracaoPeriodoSalasCirurgicas.xls", limite: "Até 31 dias por arquivo",
+    primeira: "Exporte um arquivo por mês (até 31 dias cada) desde 1º de janeiro do ano anterior, ou desde quando quiser ter histórico, e envie todos de uma vez.",
+    rotina: "Todo dia, os últimos 7 dias até hoje (pode ser até 31, se preferir). O sistema substitui os dias do arquivo, então as cirurgias \"Atrasadas\" que foram fechadas depois são corrigidas.",
     frequencia: "Diária", alimenta: "Centro Cirúrgico (todas as abas)",
   },
   {
@@ -142,7 +142,7 @@ export function GuiaImportacao() {
           <p>A primeira carga monta o histórico. Faça uma vez só. A ordem não é obrigatória (os vínculos entre relatórios são refeitos a cada consulta), mas a sequência abaixo facilita conferir. Os relatórios com limite de período são exportados em blocos (de 7 ou 31 dias) e enviados todos juntos.</p>
           <ol className="passos">
             <li><b>Fila cirúrgica:</b> a planilha completa. Ela é a base do vínculo da fila com as cirurgias e as internações.</li>
-            <li><b>Salas cirúrgicas:</b> blocos de 7 dias desde 1º de janeiro do ano anterior. Blocos que se sobrepõem não duplicam: o sistema substitui os dias repetidos.</li>
+            <li><b>Salas cirúrgicas:</b> um arquivo por mês (até 31 dias cada) desde 1º de janeiro do ano anterior. Blocos que se sobrepõem não duplicam: o sistema substitui os dias repetidos.</li>
             <li><b>Relações de leitos:</b> os arquivos diários guardados (hospitalar e emergência). Um por dia já forma a série de ocupação.</li>
             <li><b>Internações do e-SUS:</b> de 1º de janeiro do ano anterior até hoje, num arquivo só.</li>
             <li><b>Movimentação e impedimentos:</b> blocos de 7 e 31 dias, respectivamente.</li>
