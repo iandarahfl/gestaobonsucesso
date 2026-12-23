@@ -62,6 +62,22 @@ def leitos_hosp(quando: str = "") -> bytes:
     ])
 
 
+def leitos_unificado(quando: str) -> bytes:
+    """Relação hospitalar com as macas da emergência coladas embaixo, no layout da emergência."""
+    titulo = [f"\u200bRELAÇÃO DOS LEITOS HOSPITALARES EM {quando}"] * 12
+    cols = ["NUM ENF", "LEITO", "NOME ENFERMARIA", "STATUS", "AIH GERADA PARA O PACIENTE", "NÚMERO DO CNS DO PACIENTE",
+            "NOME PACIENTE", "SEXO", "DATA NASC", "IDADE", "DATA INTERN", "DATA INTERN LEITO"]
+    v = [""] * 6
+    return html_xls([
+        titulo, ["2269880 - HOSPITAL"] * 12, cols,
+        ["121", "1", "ORTOPEDIA", "OCUPADO", "", '="700000000000001"', "MARIA TESTE", "F", "", "", "01/11/2026 10:00:00", "01/11/2026 10:00:00"],
+        ["241", "2", "OBSTETRICIA", "LIVRE"] + [""] * 8,
+        ["111", "1", "SALA VERMELHA", "OCUPADO", "", '="700000000000009"', "JOSE TESTE", "M", "", "", "02/11/2026 08:00:00", ""],
+        ["113", "1", "SALA AMARELA", "LIVRE"] + v + ["", ""],
+        ["114", "2", "OBSERVAÇÃO", "OCUPADO"] + v + ["03/11/2026 07:00:00", ""],
+    ])
+
+
 def internacoes_csv() -> bytes:
     linhas = [
         "Período de: 01/12/2026 a 21/12/2026;;;",

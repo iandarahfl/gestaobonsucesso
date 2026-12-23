@@ -34,7 +34,7 @@ export const FONTES: Fonte[] = [
   {
     tipo: "leitos_hospitalar", nome: "Leitos hospitalares", origem: "SMSRio", link: "https://web2.smsrio.org/hospitalar/censo/#/",
     arquivo: "RelacaoLeitos.xls", limite: "Foto do momento (não escolhe período)",
-    primeira: "Envie os arquivos diários que a equipe já guardou, quantos quiser de uma vez. A data e a hora do censo vêm do título do arquivo.",
+    primeira: "Envie os arquivos diários que a equipe já guardou, quantos quiser de uma vez. A data e a hora do censo vêm do título do arquivo. Arquivos em que a emergência foi colada embaixo da relação hospitalar também são aceitos: o sistema separa as duas sozinho.",
     rotina: "Todo dia, sempre no mesmo horário (sugestão: entre 7h e 8h). Se vier mais de um no mesmo dia, o sistema usa o primeiro.",
     frequencia: "Diária", alimenta: "Gestão de Leitos: mapa, ocupação, evolução e quadro BMH",
   },

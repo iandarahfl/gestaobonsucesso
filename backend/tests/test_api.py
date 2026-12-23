@@ -77,6 +77,12 @@ def test_telas(cliente):
     assert r["referencia"].startswith("2026-12-10T08:00")
     r2 = cliente.post("/api/importacoes", files={"arquivo": ("l.xls", amostras.leitos_hosp("10/12/2026 08:00"))}, headers=h).json()
     assert r2["removidas"] == 4  # o mesmo censo enviado de novo substitui o anterior
+    # arquivo unificado (hospitalar + emergência no mesmo arquivo)
+    ru = cliente.post("/api/importacoes", files={"arquivo": ("u.xls", amostras.leitos_unificado("03/11/2026 12:04"))}, headers=h).json()
+    assert ru["tipo"] == "leitos_hospitalar" and ru["inseridas"] == 2 and "3 macas" in ru["mensagem"]
+    ult = cliente.get("/api/importacoes", headers=h).json()
+    em = next(i for i in ult if i["tipo"] == "leitos_emergencia" and i["referencia"].startswith("2026-11-03T12:04"))
+    assert em["inseridas"] == 3
     ri = cliente.post("/api/importacoes", files={"arquivo": ("imp.xls", amostras.impedimentos())}, headers=h).json()
     assert ri["tipo"] == "impedimentos" and ri["inseridas"] == 3
     v = cliente.get("/api/leitos/visao?inicio=2026-12-01&fim=2026-12-05", headers=h).json()

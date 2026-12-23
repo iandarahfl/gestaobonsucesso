@@ -308,6 +308,53 @@ def _obter_leito(db: Session, cache: dict, tipo: str, enf: str, leito: str, seto
     return obj
 
 
+# Colunas da relação de leitos da emergência, na ordem do SMSRio. Usadas para ler o arquivo "modificado"
+# em que a equipe colou as macas da emergência embaixo da relação hospitalar, sem cabeçalho próprio.
+COLUNAS_EMERGENCIA = [
+    "NUM ENF", "MACA", "NOME SALA", "STATUS", "AIH GERADA PARA O PACIENTE", "NÚMERO DO CNS DO PACIENTE",
+    "NOME PACIENTE", "SEXO", "DATA NASC", "IDADE", "DATA INTERN", "MOTIVO IMPEDIMENTO", "DATA IMPEDIMENTO",
+    "CNS DE MACA RESERVADA", "NOME PACIENTE RESERVADO", "DATA SOL. RESERVA", "PREVISÃO INTERN. RESERVA",
+    "DATA / HORA ACOMPANHAMENTO", "PRONTUÁRIO", "CODIGO SER", "CID 10", "OBSERVACAO", "MODO VENTILATÓRIO",
+    "SITUACAO / MOTIVO PERMANENCIA", "SUPORTE RENAL", "BOMBA INFUSORA", "SUPORTE CIRUGICO", "SUPORTE ALIMENTAR",
+    "GESTANTE", "INDUCAO AO PARTO", "ARBOVIROSE",
+]
+
+
+def separar_emergencia(bruto: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """Relação hospitalar com as macas da emergência coladas embaixo (arquivo unificado pela equipe).
+
+    A relação vem ordenada por enfermaria (120 ... 242). Quando o número da enfermaria volta a diminuir
+    (ex.: 242 -> 111), começam as linhas da emergência, no layout de colunas da emergência.
+    Devolve a parte hospitalar e uma tabela da emergência com título e cabeçalho próprios (ou None).
+    """
+    alvo = {norm(c) for c in ASSINATURAS[m.TipoImportacao.LEITOS_HOSPITALAR]}
+    cab = next((i for i in range(min(15, len(bruto))) if alvo.issubset({norm(v) for v in bruto.iloc[i].tolist()})), None)
+    if cab is None:
+        return bruto, None
+    anterior, corte = None, None
+    for i in range(cab + 1, len(bruto)):
+        enf = codigo(bruto.iloc[i, 0])
+        if not enf or not enf.isdigit():
+            continue
+        n = int(enf)
+        if anterior is not None and n < anterior:
+            corte = i
+            break
+        anterior = n
+    if corte is None:
+        return bruto, None
+    cauda = bruto.iloc[corte:]
+    # Confere o layout: na emergência a 3ª coluna é a sala e a 12ª (MOTIVO IMPEDIMENTO) não traz datas de internação.
+    if not cauda.iloc[:, 2].dropna().astype(str).str.upper().str.contains("SALA|OBSERVA|PARTO|EMERG").any():
+        return bruto, None
+    largura = bruto.shape[1]
+    titulo = [bruto.iloc[i, 0] for i in range(cab)]
+    linhas = [[t] + [None] * (largura - 1) for t in titulo]
+    linhas.append((COLUNAS_EMERGENCIA + [None] * largura)[:largura])
+    emerg = pd.concat([pd.DataFrame(linhas, columns=bruto.columns), cauda], ignore_index=True)
+    return bruto.iloc[:corte].reset_index(drop=True), emerg
+
+
 def importar_relacao_leitos(db: Session, bruto: pd.DataFrame, imp: m.Importacao, tipo: m.TipoImportacao) -> Resultado:
     emerg = tipo == m.TipoImportacao.LEITOS_EMERGENCIA
     df = com_cabecalho(bruto, ASSINATURAS[tipo])
@@ -545,4 +592,4 @@ def executar(db: Session, tipo: m.TipoImportacao, bruto: pd.DataFrame, imp: m.Im
     raise ErroImportacao(f"Tipo de importação desconhecido: {tipo}")
 
 
-__all__ = ["detectar_tipo", "executar", "classificar_status_fila", "grupo_alta", "horas", "datetime"]
+__all__ = ["detectar_tipo", "executar", "separar_emergencia", "classificar_status_fila", "grupo_alta", "horas", "datetime"]
