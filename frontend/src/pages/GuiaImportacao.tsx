@@ -156,6 +156,7 @@ export function GuiaImportacao() {
         <div className="grade-uso">
           <div><h3>Início</h3><p>Resumo de cada módulo e a data da última importação de cada relatório. Comece por aqui para ver se os dados estão atualizados.</p></div>
           <div><h3>Fila Cirúrgica</h3><p>Visão geral da espera, especialidades e procedimentos, a lista de pacientes em fila (clique para abrir a ficha) e as saídas da fila no período.</p></div>
+          <div><h3>SAPC</h3><p>Prontidão dos pacientes em fila: risco cirúrgico, exames e consultas pré-operatórias, com validade. Com os três completos, o paciente entra em Prontos para operar. Os checks também aparecem na lista Pacientes em fila.</p></div>
           <div><h3>Centro Cirúrgico</h3><p>Produção, realizadas, suspensas, salas e agenda, indicadores do mês (Gerar PDF), registros e a aba Executiva, um resumo para a direção.</p></div>
           <div><h3>Gestão de Leitos</h3><p>Ocupação e evolução, mapa dos leitos (clique no leito para ver os detalhes), emergência, quadro BMH com memória de cálculo, vínculo com a fila e as listas de registros.</p></div>
           <div><h3>Filtros</h3><p>Ficam no botão <b>Filtros</b>, no alto de cada tela. Os atalhos de período (Este mês, Mês anterior…) ajudam. O cabeçalho mostra quantos filtros estão ativos; <b>Limpar filtros</b> volta ao padrão.</p></div>

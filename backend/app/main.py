@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
 from . import models as m
-from .api import auth, centro, fila, importacoes, leitos, usuarios
+from .api import auth, centro, fila, importacoes, leitos, sapc, usuarios
 from .config import get_settings
 from .db import SessionLocal
 from .security import gerar_hash
@@ -38,7 +38,7 @@ def criar_app(iniciar: bool = True) -> FastAPI:
                   docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_list, allow_credentials=True,
                        allow_methods=["*"], allow_headers=["*"])
-    for r in (auth, usuarios, importacoes, fila, centro, leitos):
+    for r in (auth, usuarios, importacoes, fila, centro, leitos, sapc):
         app.include_router(r.router)
 
     @app.get("/api/saude")

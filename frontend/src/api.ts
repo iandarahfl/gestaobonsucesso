@@ -2,7 +2,7 @@
 
 const CHAVE = "gestao-hgb-token";
 
-export type Perfil = "superadmin" | "chefia_nir" | "atualizacao" | "analista" | "direcao";
+export type Perfil = "superadmin" | "chefia_nir" | "atualizacao" | "analista" | "direcao" | "sapc";
 
 export interface Usuario {
   id: number;
@@ -19,10 +19,13 @@ export const ROTULO_PERFIL: Record<Perfil, string> = {
   atualizacao: "Atualização de dados",
   analista: "Análise de dados",
   direcao: "Direção",
+  sapc: "SAPC",
 };
 
 export const podeImportar = (p?: Perfil) => !!p && ["superadmin", "chefia_nir", "atualizacao"].includes(p);
-export const podeObservar = podeImportar;
+export const podeObservar = (p?: Perfil) => podeImportar(p) || p === "sapc";
+/** Marca os checks de prontidão e os exames do SAPC ("quem pode mais pode menos"). */
+export const podeSapc = (p?: Perfil) => !!p && ["superadmin", "chefia_nir", "sapc"].includes(p);
 
 export function getToken() {
   return sessionStorage.getItem(CHAVE);

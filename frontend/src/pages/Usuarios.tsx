@@ -12,6 +12,7 @@ const DESC_PERFIL: Record<Perfil, string> = {
   atualizacao: "Importa relatórios e registra observações.",
   analista: "Consulta os painéis e exporta listas.",
   direcao: "Acompanha os indicadores, sem identificação de pacientes.",
+  sapc: "Equipe do SAPC: marca risco cirúrgico, exames e consultas dos pacientes em fila e registra observações.",
 };
 
 export default function Usuarios() {

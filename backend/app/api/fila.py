@@ -12,6 +12,7 @@ from .. import models as m
 from ..db import get_db
 from ..deps import exigir, mascarar_nome, usuario_atual, ve_identificacao
 from ..schemas import ObservacaoCriar
+from .sapc import status_fila
 from .util import fim_do_mes, meses_ate, pagina
 
 router = APIRouter(prefix="/api/fila", tags=["fila cirúrgica"])
@@ -224,6 +225,7 @@ def pacientes(
         select(m.FilaObservacao.fila_id, func.count()).where(m.FilaObservacao.fila_id.in_(ids)).group_by(m.FilaObservacao.fila_id)
     ).all()) if ids else {}
     ident = ve_identificacao(u)
+    prontidao = status_fila(db, ids, date.today())
     res["itens"] = [
         {
             "id": r.id,
@@ -242,6 +244,7 @@ def pacientes(
             "situacao": r.situacao,
             "judicializada": r.judicializada,
             "observacoes": obs.get(r.id, 0),
+            "sapc": prontidao.get(r.id),
         }
         for r in res["itens"]
     ]

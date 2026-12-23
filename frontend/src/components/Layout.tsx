@@ -7,6 +7,7 @@ import Marca from "./Marca";
 const ICONES: Record<string, string> = {
   inicio: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
   fila: "M4 6h16M4 12h16M4 18h10",
+  sapc: "M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1zM8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M9 13l2 2 4-4",
   centro: "M4 21V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v16M9 9h6M12 6v6M9 21v-4h6v4",
   leitos: "M3 18V7M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5M7 11.5a1.5 1.5 0 1 0 0-.01",
   importacoes: "M12 3v12M7 10l5 5 5-5M4 21h16",
@@ -43,6 +44,7 @@ export default function Layout() {
   const itens: [string, string, string][] = [
     ["/", "inicio", "Início"],
     ["/fila", "fila", "Fila Cirúrgica"],
+    ["/sapc", "sapc", "SAPC"],
     ["/centro-cirurgico", "centro", "Centro Cirúrgico"],
     ["/leitos", "leitos", "Gestão de Leitos"],
   ];

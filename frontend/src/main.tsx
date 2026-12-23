@@ -10,6 +10,7 @@ import Importacoes from "./pages/Importacoes";
 import Inicio from "./pages/Inicio";
 import Leitos from "./pages/Leitos";
 import Login from "./pages/Login";
+import Sapc from "./pages/Sapc";
 import Usuarios from "./pages/Usuarios";
 import "./styles.css";
 
@@ -23,6 +24,7 @@ function Rotas() {
       <Route element={<Layout />}>
         <Route index element={<Inicio />} />
         <Route path="fila" element={<Fila />} />
+        <Route path="sapc" element={<Sapc />} />
         <Route path="centro-cirurgico" element={<CentroCirurgico />} />
         <Route path="leitos" element={<Leitos />} />
         <Route path="importacoes" element={so(podeImportar(usuario.perfil), <Importacoes />)} />

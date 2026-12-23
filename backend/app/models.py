@@ -31,10 +31,13 @@ class Perfil(StrEnum):
     ATUALIZACAO = "atualizacao"
     ANALISTA = "analista"
     DIRECAO = "direcao"
+    SAPC = "sapc"
 
 
 PERFIS_IMPORTACAO = {Perfil.SUPERADMIN, Perfil.CHEFIA_NIR, Perfil.ATUALIZACAO}
-PERFIS_OBSERVACAO = {Perfil.SUPERADMIN, Perfil.CHEFIA_NIR, Perfil.ATUALIZACAO}
+PERFIS_OBSERVACAO = {Perfil.SUPERADMIN, Perfil.CHEFIA_NIR, Perfil.ATUALIZACAO, Perfil.SAPC}
+# Quem marca os checks de prontidão e os exames do SAPC ("quem pode mais pode menos").
+PERFIS_SAPC = {Perfil.SUPERADMIN, Perfil.CHEFIA_NIR, Perfil.SAPC}
 
 
 class TipoImportacao(StrEnum):
@@ -180,6 +183,79 @@ class FilaObservacao(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
 
     fila: Mapped[FilaCirurgica] = relationship(back_populates="observacoes")
+    usuario: Mapped[Usuario | None] = relationship()
+
+
+# --------------------------------------------------------------------------- SAPC
+
+
+class SapcGrupo(StrEnum):
+    RISCO = "risco"
+    EXAME = "exame"
+    CONSULTA = "consulta"
+
+
+class SapcSituacao(StrEnum):
+    PENDENTE = "pendente"
+    AGENDADO = "agendado"
+    REALIZADO = "realizado"
+    NAO_SE_APLICA = "nao_se_aplica"
+
+
+class SapcCatalogo(Base):
+    """Itens que o SAPC acompanha: risco cirúrgico, exames e consultas pré-operatórias (editável pelo superadmin).
+
+    Risco e consultas ativos valem para todo paciente; exames entram paciente a paciente.
+    """
+
+    __tablename__ = "sapc_catalogo"
+    __table_args__ = (UniqueConstraint("grupo", "nome"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    grupo: Mapped[str] = mapped_column(String(20), index=True)
+    nome: Mapped[str] = mapped_column(String(80))
+    validade_dias: Mapped[int] = mapped_column(Integer, default=180)
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class SapcItem(Base):
+    """Situação de um item do catálogo para uma solicitação da fila."""
+
+    __tablename__ = "sapc_itens"
+    __table_args__ = (UniqueConstraint("fila_id", "catalogo_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fila_id: Mapped[int] = mapped_column(ForeignKey("fila_cirurgica.id", ondelete="CASCADE"), index=True)
+    catalogo_id: Mapped[int] = mapped_column(ForeignKey("sapc_catalogo.id"), index=True)
+    situacao: Mapped[str] = mapped_column(String(20), default=SapcSituacao.PENDENTE.value)
+    data_agendada: Mapped[date | None] = mapped_column(Date)
+    data_realizacao: Mapped[date | None] = mapped_column(Date)
+    validade_dias: Mapped[int | None] = mapped_column(Integer)
+    observacao: Mapped[str | None] = mapped_column(String(300))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, onupdate=agora)
+    atualizado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+
+    catalogo: Mapped[SapcCatalogo] = relationship()
+    atualizado_por: Mapped[Usuario | None] = relationship()
+
+
+class SapcHistorico(Base):
+    """Cada mudança feita pelo SAPC num item (quem, quando, de que situação para qual)."""
+
+    __tablename__ = "sapc_historico"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fila_id: Mapped[int] = mapped_column(ForeignKey("fila_cirurgica.id", ondelete="CASCADE"), index=True)
+    item_nome: Mapped[str] = mapped_column(String(80))
+    acao: Mapped[str] = mapped_column(String(20))  # alterado | incluido | removido
+    situacao_anterior: Mapped[str | None] = mapped_column(String(20))
+    situacao_nova: Mapped[str | None] = mapped_column(String(20))
+    detalhe: Mapped[str | None] = mapped_column(String(300))
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
     usuario: Mapped[Usuario | None] = relationship()
 
 

@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
-import { api, podeObservar } from "../api";
+import { api, podeObservar, podeSapc } from "../api";
+import { ChecksSapc, FichaSapc } from "../components/Sapc";
 import { useAuth } from "../auth";
 import { GraficoBarras, GraficoLinha, GraficoRosca, objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
@@ -43,6 +44,7 @@ export default function Fila() {
   const [saidaIni, setSaidaIni] = useState(inicioMesesAtras(6));
   const [saidaFim, setSaidaFim] = useState(hojeISO());
   const [fichaId, setFichaId] = useState<number | null>(null);
+  const [sapcId, setSapcId] = useState<number | null>(null);
   const [meses, setMeses] = useState(6);
   const [todasEsp, setTodasEsp] = useState(false);
   const [todosProc, setTodosProc] = useState(false);
@@ -267,7 +269,11 @@ export default function Fila() {
                       <Th campo="especialidade" ordem={ordem} onClick={ordenarPor}>Especialidade</Th>
                       <Th campo="entrada" ordem={ordem} onClick={ordenarPor}>Entrada</Th>
                       <Th campo="espera" ordem={ordem} onClick={ordenarPor}>Espera</Th>
-                      <th>CID</th><th>Prioridade</th><th>Status</th><th className="col-obs">Obs.</th>
+                      <th>CID</th><th>Prioridade</th><th>Status</th>
+                      <th className="col-check" title="Risco cirúrgico (SAPC)">Risco</th>
+                      <th className="col-check" title="Exames pré-operatórios (SAPC)">Exames PO</th>
+                      <th className="col-check" title="Consultas pré-operatórias (SAPC)">Consultas PO</th>
+                      <th className="col-obs">Obs.</th>
                     </tr></thead>
                     <tbody>
                       {pacientes.dados.itens.map((p: any, i: number, lista: any[]) => {
@@ -276,7 +282,7 @@ export default function Fila() {
                         const n = pacientes.dados.por_ano[String(ano)] ?? 0;
                         return (
                           <Fragment key={p.id}>
-                            {novoBloco && <tr className="bloco-ano"><td colSpan={13}><b>{ano}</b> {int(n)} paciente{n === 1 ? "" : "s"} no bloco</td></tr>}
+                            {novoBloco && <tr className="bloco-ano"><td colSpan={16}><b>{ano}</b> {int(n)} paciente{n === 1 ? "" : "s"} no bloco</td></tr>}
                             <tr className={`linha-paciente ${ano <= pacientes.dados.ano_antigo ? "antiga" : ""} ${p.judicializada ? "judicial" : ""}`} onClick={() => setFichaId(p.id)} title="Abrir ficha do paciente">
                               <td className="num">{p.ordem ?? "—"}</td>
                               <td><b>{p.nome}</b>{p.judicializada && <Chip tom="perigo">Judicial</Chip>}</td>
@@ -290,6 +296,7 @@ export default function Fila() {
                               <td>{p.cid}</td>
                               <td><Chip tom={tomPrioridade(p.prioridade)}>{p.prioridade ?? "—"}</Chip></td>
                               <td className="sem-quebra">{p.situacao === "melhora_clinica" ? "Melhora clínica" : "Aguardando cirurgia"}</td>
+                              <ChecksSapc s={p.sapc} onAbrir={() => setSapcId(p.id)} />
                               <td className="col-obs"><span className={`icone-obs ${p.observacoes ? "tem" : ""}`} title={p.observacoes ? `${p.observacoes} observação(ões)` : "Sem observações · abrir ficha"}>
                                 <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 4h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
                                 {p.observacoes > 0 && <b>{p.observacoes}</b>}
@@ -298,7 +305,7 @@ export default function Fila() {
                           </Fragment>
                         );
                       })}
-                      {pacientes.dados.itens.length === 0 && <tr><td colSpan={13} className="vazio">Nenhum paciente com estes filtros.</td></tr>}
+                      {pacientes.dados.itens.length === 0 && <tr><td colSpan={16} className="vazio">Nenhum paciente com estes filtros.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -431,6 +438,7 @@ export default function Fila() {
         </>
       )}
 
+      <FichaSapc id={sapcId} onFechar={() => setSapcId(null)} podeMarcar={podeSapc(usuario?.perfil)} onMudou={() => pacientes.recarregar()} />
       <FichaPaciente id={fichaId} onFechar={() => setFichaId(null)} podeEscrever={podeObservar(usuario?.perfil)} />
     </>
   );
