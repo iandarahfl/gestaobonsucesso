@@ -559,3 +559,26 @@ tr.linha-suave td { color: var(--texto-2); }
 tr.linha-total td { font-weight: 700; border-top: 2px solid var(--borda); background: var(--fundo); }
 .gaveta-titulo { font-size: 13px; color: var(--azul); margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .04em; }
 .tabela-compacta td, .tabela-compacta th { padding: 6px 8px; font-size: 12.5px; }
+
+/* Guia de importação */
+.checklist-hoje { list-style: none; margin: 0; padding: 0; }
+.checklist-hoje li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--borda); }
+.checklist-hoje li:last-child { border-bottom: 0; }
+.checklist-hoje .muted { font-size: 12.5px; margin-top: 2px; }
+.marca-check { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: #edf1ef; color: var(--cinza); }
+.checklist-hoje li.feito .marca-check { background: var(--ok); color: #fff; }
+.guia p { max-width: 900px; line-height: 1.55; }
+.passos { margin: 0 0 16px; padding-left: 22px; max-width: 900px; line-height: 1.55; }
+.passos li { margin-bottom: 6px; }
+.tabela-guia td { vertical-align: top; line-height: 1.45; }
+.tabela-guia td:first-child { min-width: 190px; }
+.tabela-guia td:nth-child(2) { min-width: 130px; }
+.tabela-guia td:nth-child(3) { min-width: 300px; }
+.tabela-guia .link-fonte { margin-left: 0; }
+.tabela-guia .linha-suave td { opacity: .7; }
+.grade-uso { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 24px; margin-top: 8px; }
+.grade-uso h3 { margin: 0 0 4px; font-size: 14.5px; color: var(--azul); }
+.grade-uso p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--texto-2, #3b4a45); }
+.duvidas { margin: 8px 0 0; max-width: 900px; }
+.duvidas dt { font-weight: 700; margin-top: 12px; }
+.duvidas dd { margin: 3px 0 0; line-height: 1.5; }

@@ -4,21 +4,12 @@ import { Cabecalho } from "../components/Layout";
 import { Card, Chip, Estado } from "../components/ui";
 import { data, dataHora, int } from "../fmt";
 import { useApi } from "../hooks";
+import { ChecklistHoje, GuiaImportacao } from "./GuiaImportacao";
 
-// Relatórios da rotina e onde exportá-los (links informados pelo NIR; abrem em outra aba).
-const ROTINA: [string, string, string, string?][] = [
-  ["Fila cirúrgica", "SMSRio · planilha completa da fila", "fila", "https://web2.smsrio.org/hospitalar/eletivas/#/consulta"],
-  ["Salas cirúrgicas", "SMSRio · extração do período (até 7 dias por arquivo; envie vários de uma vez)", "cirurgias", "https://web2.smsrio.org/hospitalar/salasCirurgicas/#/extracao-dados-periodo"],
-  ["Leitos hospitalares", "SMSRio · relação de leitos, uma vez por dia. A data do censo vem do título do arquivo, então dá para enviar os arquivos antigos de uma vez", "leitos_hospitalar", "https://web2.smsrio.org/hospitalar/censo/#/"],
-  ["Leitos da emergência", "SMSRio · relação de leitos da emergência", "leitos_emergencia", "https://web2.smsrio.org/hospitalar/censoEmergencia/#/"],
-  ["Movimentação de leitos", "SMSRio · histórico de movimentação (até 7 dias por arquivo)", "movimentacao", "https://web2.smsrio.org/hospitalar/censo/#/historicomovimentacao"],
-  ["Leitos impedidos", "SMSRio · histórico de impedimentos (até 31 dias por arquivo)", "impedimentos", "https://web2.smsrio.org/hospitalar/censo/#/relatorio-impedidos"],
-  ["Internações", "e-SUS Report · relatório de internação. Exporte uma janela ampla (o ano todo): as saídas de quem internou antes do período só entram assim", "internacoes", "http://esusreport.hfb.gov/consulta/internacao/relatorio-internacao/relatorio/13"],
-  ["Mapa de movimentação cirúrgica", "e-SUS Report · agenda de cirurgias. Só para consulta por enquanto: o sistema ainda não importa este relatório", "", "http://esusreport.hfb.gov/consulta/cirurgia/agenda-cirurgias/relatorio/60"],
-];
 
 export default function Importacoes() {
   const lista = useApi<any[]>("/importacoes");
+  const ultimas = useApi<Record<string, any>>("/importacoes/ultimas");
   const tipos = useApi<{ tipo: string; descricao: string }[]>("/importacoes/tipos");
   const [enviando, setEnviando] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ ok: boolean; texto: string }[]>([]);
@@ -42,12 +33,13 @@ export default function Importacoes() {
     setEnviando(null);
     setResultado(msgs);
     lista.recarregar();
+    ultimas.recarregar();
     if (entrada.current) entrada.current.value = "";
   }
 
   return (
     <>
-      <Cabecalho titulo="Importações" sub="Envie os relatórios exportados do SMSRio e do e-SUS Report. O tipo de cada arquivo é reconhecido automaticamente." />
+      <Cabecalho titulo="Importações" sub="Envie os relatórios exportados do SMSRio e do e-SUS Report. O guia abaixo mostra o que exportar, com qual período e quando." />
       <div className="grade-2">
         <Card titulo="Enviar relatórios">
           <label className={`soltar ${enviando ? "ocupado" : ""}`}
@@ -59,18 +51,9 @@ export default function Importacoes() {
           </label>
           {resultado.map((r, i) => <div key={i} className={`aviso ${r.ok ? "aviso-ok" : "aviso-erro"}`}>{r.texto}</div>)}
         </Card>
-        <Card titulo="Rotina diária sugerida">
-          <ol className="rotina">
-            {ROTINA.map(([t, d, , link]) => (
-              <li key={t}>
-                <b>{t}</b>
-                {link && <a className="link-fonte" href={link} target="_blank" rel="noopener noreferrer" title={link}>{link.includes("esusreport") ? "Abrir no e-SUS Report ↗" : "Abrir no SMSRio ↗"}</a>}
-                <br /><span className="muted">{d}</span>
-              </li>
-            ))}
-          </ol>
-        </Card>
+        <ChecklistHoje ultimas={ultimas.dados} />
       </div>
+      <GuiaImportacao />
       <Card titulo="Histórico de importações">
         <Estado carregando={lista.carregando} erro={lista.erro}>
           <div className="tabela-rolagem">
