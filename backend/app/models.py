@@ -44,6 +44,7 @@ class TipoImportacao(StrEnum):
     LEITOS_EMERGENCIA = "leitos_emergencia"  # Relação de leitos da emergência (SMSRio)
     MOVIMENTACAO = "movimentacao"  # Histórico de movimentação (SMSRio, 7 dias)
     INTERNACOES = "internacoes"  # Relatório de internação (e-SUS Report)
+    IMPEDIMENTOS = "impedimentos"  # Histórico de impedimentos de leitos (SMSRio, até 31 dias)
 
 
 def agora() -> datetime:
@@ -330,6 +331,32 @@ class PassagemLeito(Base):
     saida: Mapped[datetime | None] = mapped_column(DateTime, index=True)
     transferencia_interna: Mapped[bool] = mapped_column(Boolean, default=False)
     importacao_id: Mapped[int | None] = mapped_column(ForeignKey("importacoes.id"))
+
+
+class ImpedimentoLeito(Base):
+    """Um bloqueio de leito do histórico de impedimentos do SMSRio (início, motivo e liberação).
+
+    Os CPFs dos profissionais que constam no relatório não são gravados.
+    """
+
+    __tablename__ = "impedimentos_leito"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(120), unique=True)
+    enfermaria_num: Mapped[str] = mapped_column(String(10), index=True)
+    leito: Mapped[str] = mapped_column(String(10))
+    setor: Mapped[str | None] = mapped_column(String(120))
+    tipo_clinico: Mapped[str | None] = mapped_column(String(120))
+    data_impedimento: Mapped[date] = mapped_column(Date, index=True)
+    motivo: Mapped[str | None] = mapped_column(String(160))
+    data_liberacao: Mapped[date | None] = mapped_column(Date, index=True)
+    motivo_liberacao: Mapped[str | None] = mapped_column(String(200))
+    importacao_id: Mapped[int | None] = mapped_column(ForeignKey("importacoes.id"))
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, onupdate=agora)
+
+    @property
+    def codigo(self) -> str:
+        return f"{self.enfermaria_num}.{str(self.leito).zfill(2)}"
 
 
 class Internacao(Base):

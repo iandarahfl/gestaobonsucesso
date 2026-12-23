@@ -72,6 +72,22 @@ def test_telas(cliente):
     for lista in ("internados", "status", "impedidos", "reservas", "entradas", "saidas", "transferencias", "passagens", "ocupacao"):
         rr = cliente.get(f"/api/leitos/registros{q}&lista={lista}&ordenar=leito&desc=true", headers=h)
         assert rr.status_code == 200, lista
+    # censo antigo pelo título do arquivo e histórico de impedimentos
+    r = cliente.post("/api/importacoes", files={"arquivo": ("l.xls", amostras.leitos_hosp("10/12/2026 08:00"))}, headers=h).json()
+    assert r["referencia"].startswith("2026-12-10T08:00")
+    r2 = cliente.post("/api/importacoes", files={"arquivo": ("l.xls", amostras.leitos_hosp("10/12/2026 08:00"))}, headers=h).json()
+    assert r2["removidas"] == 4  # o mesmo censo enviado de novo substitui o anterior
+    ri = cliente.post("/api/importacoes", files={"arquivo": ("imp.xls", amostras.impedimentos())}, headers=h).json()
+    assert ri["tipo"] == "impedimentos" and ri["inseridas"] == 3
+    v = cliente.get("/api/leitos/visao?inicio=2026-12-01&fim=2026-12-05", headers=h).json()
+    assert v["impedimentos_fonte"] == "historico"  # sem censo no período, usa o histórico
+    assert {x["motivo"]: x["leito_dia"] for x in v["impedimentos"]} == {"Isolamento": 4}
+    v = cliente.get("/api/leitos/visao?inicio=2026-12-01&fim=2026-12-10", headers=h).json()
+    assert v["impedimentos_fonte"] == "censo"
+    im = cliente.get("/api/leitos/registros?inicio=2026-12-01&fim=2026-12-31&lista=impedidos", headers=h).json()
+    assert im["total"] == 3 and any(c["chave"] == "liberacao" for c in im["colunas"])
+    co = cliente.get("/api/leitos/conciliacao", headers=h).json()
+    assert co["resumo"].get("Confere") == 1 and any(x["situacao"].startswith("Bloqueio aberto, mas leito ocupado") for x in co["itens"])
     st = cliente.get(f"/api/leitos/registros{q}&lista=status", headers=h).json()
     assert st["total"] == 4 and st["colunas"][0]["chave"] == "leito"
 

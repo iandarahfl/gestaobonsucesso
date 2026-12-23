@@ -33,6 +33,7 @@ ASSINATURAS: dict[m.TipoImportacao, list[str]] = {
     m.TipoImportacao.LEITOS_EMERGENCIA: ["NUM ENF", "MACA", "NOME SALA", "STATUS"],
     m.TipoImportacao.MOVIMENTACAO: ["Enfermaria", "Leito", "Data/Hora da Internação", "Transf. Interna"],
     m.TipoImportacao.INTERNACOES: ["DATA_INTERNACAO", "REGISTRO_(AIH/BE)", "TIPO_DE_ALTA"],
+    m.TipoImportacao.IMPEDIMENTOS: ["Cod Enfermaria", "Leito", "Data Impedimento", "Motivo Impedimento", "Data Liberação"],
 }
 
 
@@ -44,7 +45,7 @@ def detectar_tipo(bruto: pd.DataFrame) -> m.TipoImportacao:
                 return tipo
     raise ErroImportacao(
         "Não reconheci o relatório. Envie um dos relatórios do SMSRio (fila cirúrgica, salas cirúrgicas, "
-        "relação de leitos, histórico de movimentação) ou o relatório de internação do e-SUS Report."
+        "relação de leitos, histórico de movimentação, histórico de impedimentos) ou o relatório de internação do e-SUS Report."
     )
 
 
@@ -312,6 +313,18 @@ def importar_relacao_leitos(db: Session, bruto: pd.DataFrame, imp: m.Importacao,
     df = com_cabecalho(bruto, ASSINATURAS[tipo])
     r = Resultado(linhas_lidas=len(df))
     tipo_leito = "emergencia" if emerg else "hospitalar"
+    # O título do relatório traz o momento do censo ("RELAÇÃO DOS LEITOS ... EM 23/12/2026 08:01"):
+    # com ele dá para importar arquivos antigos e montar a série diária.
+    for i in range(min(5, len(bruto))):
+        achado = re.search(r"EM\s+(\d{2}/\d{2}/\d{4})(?:\s+(\d{1,2}:\d{2}))?", str(bruto.iloc[i, 0]))
+        if achado:
+            imp.referencia = datetime.strptime(f"{achado.group(1)} {achado.group(2) or '00:00'}", "%d/%m/%Y %H:%M")
+            break
+    anteriores = db.scalars(select(m.Importacao).where(
+        m.Importacao.tipo == tipo.value, m.Importacao.referencia == imp.referencia, m.Importacao.id != imp.id)).all()
+    for ant in anteriores:  # o mesmo censo enviado de novo substitui o anterior
+        r.removidas += db.query(m.CensoLeito).filter(m.CensoLeito.importacao_id == ant.id).delete()
+        ant.status = "substituida"
     cache = {(x.tipo, x.enfermaria_num, x.leito): x for x in db.scalars(select(m.Leito).where(m.Leito.tipo == tipo_leito))}
     referencia = imp.referencia or imp.iniciado_em
     for _, row in df.iterrows():
@@ -352,6 +365,44 @@ def importar_relacao_leitos(db: Session, bruto: pd.DataFrame, imp: m.Importacao,
         )
         r.inseridas += 1
     r.periodo_inicio = r.periodo_fim = referencia.date()
+    return r
+
+
+def importar_impedimentos(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Resultado:
+    """Histórico de impedimentos (SMSRio): cada linha é um bloqueio com início e, se houver, liberação."""
+    df = com_cabecalho(bruto, ASSINATURAS[m.TipoImportacao.IMPEDIMENTOS])
+    r = Resultado(linhas_lidas=len(df))
+    existentes = {x.chave: x for x in db.scalars(select(m.ImpedimentoLeito))}
+    datas = []
+    for _, row in df.iterrows():
+        enf = codigo(_col(row, "Cod Enfermaria"))
+        leito = codigo(_col(row, "Leito"))
+        inicio = data(_col(row, "Data Impedimento"))
+        if not (enf and leito and inicio):
+            r.ignoradas += 1
+            continue
+        leito = leito.lstrip("0") or "0"
+        motivo = texto(_col(row, "Motivo Impedimento"))
+        chave = f"{enf}|{leito}|{inicio.isoformat()}|{norm(motivo)}"[:120]
+        valores = dict(
+            enfermaria_num=enf, leito=leito, setor=texto(_col(row, "Nome Enfermaria Atual")),
+            tipo_clinico=texto(_col(row, "Tipo Clínico", "Tipo Clinico")), data_impedimento=inicio, motivo=motivo,
+            data_liberacao=data(_col(row, "Data Liberação", "Data Liberacao")),
+            motivo_liberacao=texto(_col(row, "Motivo Liberação", "Motivo Liberacao")), importacao_id=imp.id,
+        )
+        datas.append(inicio)
+        obj = existentes.get(chave)
+        if obj:
+            for k, v in valores.items():
+                setattr(obj, k, v)
+            r.atualizadas += 1
+        else:
+            obj = m.ImpedimentoLeito(chave=chave, **valores)
+            db.add(obj)
+            existentes[chave] = obj
+            r.inseridas += 1
+    if datas:
+        r.periodo_inicio, r.periodo_fim = min(datas), max(datas)
     return r
 
 
@@ -489,6 +540,8 @@ def executar(db: Session, tipo: m.TipoImportacao, bruto: pd.DataFrame, imp: m.Im
         return importar_movimentacao(db, bruto, imp)
     if tipo == m.TipoImportacao.INTERNACOES:
         return importar_internacoes(db, bruto, imp)
+    if tipo == m.TipoImportacao.IMPEDIMENTOS:
+        return importar_impedimentos(db, bruto, imp)
     raise ErroImportacao(f"Tipo de importação desconhecido: {tipo}")
 
 

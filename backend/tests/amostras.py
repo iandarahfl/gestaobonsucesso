@@ -49,8 +49,8 @@ def cirurgias(status="Realizada") -> bytes:
     ], th=True)
 
 
-def leitos_hosp() -> bytes:
-    titulo = ["\u200bRELAÇÃO DOS LEITOS HOSPITALARES"] * 6
+def leitos_hosp(quando: str = "") -> bytes:
+    titulo = [f"\u200bRELAÇÃO DOS LEITOS HOSPITALARES{' EM ' + quando if quando else ''}"] * 6
     cols = ["NUM ENF", "LEITO", "NOME ENFERMARIA", "STATUS", "NÚMERO DO CNS DO PACIENTE", "NOME PACIENTE",
             "DATA INTERN", "MOTIVO IMPEDIMENTO"]
     return html_xls([
@@ -79,3 +79,14 @@ def internacoes_csv() -> bytes:
         "50a ;0m;Feminino;N20;CALCULO RENAL;0409010000 - NEFROLITOTOMIA;06/12/2026;ALTA POR EVASÃO;N20;CALCULO RENAL;3d 1h;;DR C;;",
     ]
     return "\r\n".join(linhas).encode("latin-1")
+
+
+def impedimentos() -> bytes:
+    cols = ["CNES", "Unidade", "Cod Enfermaria", "Leito", "Nome Enfermaria Atual", "Tipo Clínico", "Data Impedimento",
+            "Motivo Impedimento", "CPF do Profissional Impedimento", "Data Liberação", "Motivo Liberação", "CPF Profissional Liberação"]
+    return html_xls([
+        cols,
+        ["2269880", "HGB", "241", "1", "OBSTETRICIA", "GINECOLOGIA", "10/12/2026", "Estrutural - Goteira", "123", "", "", ""],
+        ["2269880", "HGB", "121", "2", "ORTOPEDIA", "ORTOPEDIA", "01/12/2026", "Isolamento", "123", "05/12/2026", "OK", "456"],
+        ["2269880", "HGB", "121", "1", "ORTOPEDIA", "ORTOPEDIA", "15/12/2026", "Estrutural - Elétrica", "123", "", "", ""],
+    ], th=True)

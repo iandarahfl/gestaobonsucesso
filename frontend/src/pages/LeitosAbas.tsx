@@ -93,7 +93,8 @@ export function AbaVisao({ f, irPara }: { f: FiltrosLeitos; irPara: (aba: any, l
             <Kpi rotulo="Saídas hospitalares" valor={int(d.saidas)} variacao={d.variacoes.saidas} detalhe="Altas, óbitos e transferências"
               info="Saídas do e-SUS no período, sem emergência e sem leitos virtuais." acao={{ texto: "Ver saídas", onClick: () => irPara("registros", "saidas") }} />
             <Kpi rotulo="Tempo médio de permanência" valor={<>{num(d.tmp_dias, 1)} <small>dias</small></>} variacao={d.variacoes.tmp_dias} inverter
-              detalhe="Paciente-dia ÷ saídas" info="Paciente-dia dos censos diários dividido pelas saídas. Sem censos no período, usa a média de dias de internação das saídas." />
+              detalhe={d.tmp_fonte === "censo" ? "Paciente-dia ÷ saídas" : "Tempo de internação das saídas (e-SUS)"}
+              info="Com censo em pelo menos 90% dos dias do período, é paciente-dia ÷ saídas. Com menos censos, usa a média do tempo de internação das saídas do e-SUS." />
             <Kpi rotulo="Giro de leitos" valor={num(d.giro, 2)} variacao={d.variacoes.giro} detalhe="Saídas ÷ leitos operacionais"
               info="Quantas vezes, em média, cada leito operacional recebeu um paciente que saiu no período." />
             <Kpi tom="perigo" rotulo="Taxa de mortalidade" valor={pct(d.taxa_obito, 2)} detalhe={`${int(d.obitos)} óbito(s)`}
@@ -142,8 +143,8 @@ export function AbaVisao({ f, irPara }: { f: FiltrosLeitos; irPara: (aba: any, l
                 }))} />
               ) : <p className="muted">Sem registros do e-SUS no período.</p>}
             </Card>
-            <Card titulo="Impedimentos por motivo" subtitulo="Média de leitos impedidos por dia" ampliavel
-              info="Para cada motivo, a soma dos leitos impedidos em todos os censos do período dividida pelo número de censos.">
+            <Card titulo="Impedimentos por motivo" subtitulo={`Média de leitos impedidos por dia · ${d.impedimentos_fonte === "historico" ? "pelo histórico de impedimentos" : "pelos censos do período"}`} ampliavel
+              info="Para cada motivo, a soma dos leitos impedidos em todos os censos do período dividida pelo número de censos. Sem censo no período, usa o histórico de impedimentos do SMSRio.">
               {() => d.impedimentos.length ? (
                 <Barras classe="barras-medias motivos" itens={d.impedimentos.map((x: any) => ({
                   rotulo: x.motivo, valor: x.media, tom: "perigo", extra: <small className="muted"> · {int(x.leito_dia)} leito-dia</small>,
@@ -170,6 +171,39 @@ const ROTULO_BMH: Record<string, [string, string]> = {
   censos: ["Censos importados", "Dias com relação de leitos"],
 };
 
+const TOM_CONC: Record<string, string> = { Confere: "ok", "Motivo diferente": "alerta" };
+
+function Conciliacao({ fim }: { fim: string }) {
+  const c = useApi<any>("/leitos/conciliacao", { fim });
+  const [todos, setTodos] = useState(false);
+  const d = c.dados;
+  if (!d) return null;
+  if (!d.historico) {
+    return <div className="aviso">Importe o <b>histórico de impedimentos</b> do SMSRio para conferir os bloqueios do censo com as datas de início e liberação.</div>;
+  }
+  const itens = todos ? d.itens : d.itens.filter((x: any) => x.situacao !== "Confere");
+  return (
+    <Card titulo="Conciliação dos impedimentos" subtitulo={`Censo de ${dataHora(d.referencia)} × histórico de impedimentos do SMSRio`}
+      info="Compara os leitos impedidos do último censo com os bloqueios abertos no histórico de impedimentos. Bloqueio aberto com o leito livre ou ocupado indica liberação que não foi registrada no SMSRio; leito impedido sem registro indica bloqueio lançado só no censo."
+      acoes={<button className="link" onClick={() => setTodos(!todos)}>{todos ? "Só divergências" : "Mostrar todos"}</button>}>
+      <div className="filtro-status">
+        {Object.entries(d.resumo).map(([k, v]: any) => <span key={k} className="chip-status"><Chip tom={TOM_CONC[k] ?? "perigo"}>{int(v)}</Chip> {k}</span>)}
+      </div>
+      {itens.length ? (
+        <div className="tabela-rolagem rolagem-curta">
+          <table className="tabela">
+            <thead><tr><th>Leito</th><th>Setor</th><th>Status no censo</th><th>Motivo no censo</th><th>Motivo no histórico</th><th>Bloqueado desde</th><th>Situação</th></tr></thead>
+            <tbody>{itens.map((x: any) => (
+              <tr key={x.leito + x.situacao}><td><b>{x.leito}</b></td><td>{x.setor}</td><td>{x.status_censo}</td><td>{x.motivo_censo ?? "—"}</td>
+                <td>{x.motivo_historico ?? "—"}</td><td>{data(x.inicio)}</td><td><Chip tom={TOM_CONC[x.situacao] ?? "perigo"}>{x.situacao}</Chip></td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p className="muted">Todos os bloqueios do censo conferem com o histórico.</p>}
+    </Card>
+  );
+}
+
 export function AbaBmh({ f }: { f: FiltrosLeitos }) {
   const b = useApi<any>("/leitos/bmh", f);
   const d = b.dados;
@@ -180,6 +214,7 @@ export function AbaBmh({ f }: { f: FiltrosLeitos }) {
     <Estado carregando={b.carregando} erro={b.erro}>
       {d && (
         <>
+          <Conciliacao fim={f.fim} />
           <Card titulo="Quadro BMH" subtitulo={`Boletim de Movimentação Hospitalar · ${d.mensal ? "por mês" : "por dia"} · ${d.dias_com_censo} censo(s) em ${d.dias_periodo} dia(s)`}
             info="Movimentação do período no formato do BMH. Entradas e saídas vêm do e-SUS Report; pacientes-dia e leito-dia vêm dos censos diários da relação de leitos. Períodos acima de 31 dias são agrupados por mês."
             acoes={<button className="sem-imprimir" onClick={() => baixarCsv("quadro-bmh.csv", d.linhas.map((l: any) => ({ linha: ROTULO_BMH[l.chave][0], ...Object.fromEntries(d.colunas.map((c: string) => [col(c), l.valores[c]])), total: l.total })))}>Exportar CSV</button>}>

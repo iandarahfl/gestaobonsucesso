@@ -8,11 +8,13 @@ import { useApi } from "../hooks";
 // Relatórios da rotina e onde exportá-los (links informados pelo NIR; abrem em outra aba).
 const ROTINA: [string, string, string, string?][] = [
   ["Fila cirúrgica", "SMSRio · planilha completa da fila", "fila", "https://web2.smsrio.org/hospitalar/eletivas/#/consulta"],
-  ["Salas cirúrgicas", "SMSRio · extração do período (últimos 30 dias)", "cirurgias", "https://web2.smsrio.org/hospitalar/salasCirurgicas/#/extracao-dados-periodo"],
-  ["Leitos hospitalares", "SMSRio · relação de leitos, sempre no mesmo horário", "leitos_hospitalar", "https://web2.smsrio.org/hospitalar/censo/#/"],
+  ["Salas cirúrgicas", "SMSRio · extração do período (até 7 dias por arquivo; envie vários de uma vez)", "cirurgias", "https://web2.smsrio.org/hospitalar/salasCirurgicas/#/extracao-dados-periodo"],
+  ["Leitos hospitalares", "SMSRio · relação de leitos, uma vez por dia. A data do censo vem do título do arquivo, então dá para enviar os arquivos antigos de uma vez", "leitos_hospitalar", "https://web2.smsrio.org/hospitalar/censo/#/"],
   ["Leitos da emergência", "SMSRio · relação de leitos da emergência", "leitos_emergencia", "https://web2.smsrio.org/hospitalar/censoEmergencia/#/"],
-  ["Movimentação", "SMSRio · histórico de movimentação (últimos 7 dias)", "movimentacao"],
-  ["Internações", "e-SUS Report · relatório de internação (janela ampla)", "internacoes"],
+  ["Movimentação de leitos", "SMSRio · histórico de movimentação (até 7 dias por arquivo)", "movimentacao", "https://web2.smsrio.org/hospitalar/censo/#/historicomovimentacao"],
+  ["Leitos impedidos", "SMSRio · histórico de impedimentos (até 31 dias por arquivo)", "impedimentos", "https://web2.smsrio.org/hospitalar/censo/#/relatorio-impedidos"],
+  ["Internações", "e-SUS Report · relatório de internação. Exporte uma janela ampla (o ano todo): as saídas de quem internou antes do período só entram assim", "internacoes", "http://esusreport.hfb.gov/consulta/internacao/relatorio-internacao/relatorio/13"],
+  ["Mapa de movimentação cirúrgica", "e-SUS Report · agenda de cirurgias. Só para consulta por enquanto: o sistema ainda não importa este relatório", "", "http://esusreport.hfb.gov/consulta/cirurgia/agenda-cirurgias/relatorio/60"],
 ];
 
 export default function Importacoes() {
@@ -62,7 +64,7 @@ export default function Importacoes() {
             {ROTINA.map(([t, d, , link]) => (
               <li key={t}>
                 <b>{t}</b>
-                {link && <a className="link-fonte" href={link} target="_blank" rel="noopener noreferrer" title={link}>Abrir no SMSRio ↗</a>}
+                {link && <a className="link-fonte" href={link} target="_blank" rel="noopener noreferrer" title={link}>{link.includes("esusreport") ? "Abrir no e-SUS Report ↗" : "Abrir no SMSRio ↗"}</a>}
                 <br /><span className="muted">{d}</span>
               </li>
             ))}

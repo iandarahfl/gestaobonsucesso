@@ -21,6 +21,7 @@ DESCRICOES = {
     "leitos_emergencia": "Relação de leitos da emergência (SMSRio)",
     "movimentacao": "Histórico de movimentação (SMSRio, até 7 dias)",
     "internacoes": "Relatório de internação (e-SUS Report)",
+    "impedimentos": "Histórico de impedimentos de leitos (SMSRio, até 31 dias)",
 }
 
 
@@ -49,7 +50,7 @@ def ultimas(_: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)
         i = db.scalar(
             select(m.Importacao)
             .where(m.Importacao.tipo == tipo, m.Importacao.status == "concluida")
-            .order_by(m.Importacao.id.desc())
+            .order_by(m.Importacao.referencia.desc(), m.Importacao.id.desc())
             .limit(1)
         )
         res[tipo] = _out(i).model_dump() if i else None
