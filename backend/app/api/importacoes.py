@@ -50,7 +50,10 @@ def ultimas(_: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)
         i = db.scalar(
             select(m.Importacao)
             .where(m.Importacao.tipo == tipo, m.Importacao.status == "concluida")
-            .order_by(m.Importacao.referencia.desc(), m.Importacao.id.desc())
+            # Mais recente pelo conteúdo: data do censo (leitos) ou fim do período (relatórios por período);
+            # sem nenhum dos dois (fila), a última enviada. Nulos por último: no Postgres DESC põe nulos primeiro.
+            .order_by(m.Importacao.referencia.desc().nulls_last(), m.Importacao.periodo_fim.desc().nulls_last(),
+                      m.Importacao.id.desc())
             .limit(1)
         )
         res[tipo] = _out(i).model_dump() if i else None
