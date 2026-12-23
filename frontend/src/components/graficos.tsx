@@ -30,7 +30,9 @@ function rotuloParcial(rotuloX: ((v: any) => string) | undefined, dados: any[], 
 
 const fmt = (v: any) => (typeof v === "number" ? v.toLocaleString("pt-BR") : v);
 
-export function GraficoLinha({ dados, x, series, altura = 260, rotuloX, rotulos, parcialUltimo }: {
+export function GraficoLinha({ dados, x, series, altura = 260, rotuloX, rotulos, parcialUltimo, dominioY, faixaY }: {
+  dominioY?: [any, any];
+  faixaY?: { de: number; ate: number; rotulo?: string };
   rotulos?: boolean;
   parcialUltimo?: boolean;
   dados: any[];
@@ -45,7 +47,9 @@ export function GraficoLinha({ dados, x, series, altura = 260, rotuloX, rotulos,
         <CartesianGrid stroke="#E5EBE8" vertical={false} />
         {parcialUltimo && dados.length > 0 && <ReferenceArea x1={dados[dados.length - 1][x]} x2={dados[dados.length - 1][x]} fill="#C79A4B" fillOpacity={0.08} />}
         <XAxis dataKey={x} tick={eixo} tickFormatter={rotuloParcial(rotuloX, dados, x, parcialUltimo)} tickLine={false} axisLine={false} padding={{ left: 16, right: 16 }} />
-        <YAxis tick={eixo} tickLine={false} axisLine={false} tickFormatter={fmt} />
+        <YAxis tick={eixo} tickLine={false} axisLine={false} tickFormatter={fmt} domain={dominioY} allowDecimals={false} />
+        {faixaY && <ReferenceArea y1={faixaY.de} y2={faixaY.ate} fill="#5E8C6A" fillOpacity={0.12} ifOverflow="extendDomain"
+          label={faixaY.rotulo ? { value: faixaY.rotulo, position: "insideTopRight", fontSize: 11, fill: "#5E8C6A" } : undefined} />}
         <Tooltip formatter={fmt} labelFormatter={rotuloX} />
         {series.length > 1 && <Legend />}
         {series.map((s, i) => (

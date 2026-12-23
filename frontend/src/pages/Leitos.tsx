@@ -1,222 +1,245 @@
 import { useMemo, useState } from "react";
-import { GraficoLinha, GraficoRosca, objParaLista } from "../components/graficos";
+import { objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
-import { Abas, Barras, Campo, Card, Chip, Detalhe, Estado, Gaveta, Kpi, Paginador } from "../components/ui";
-import { data, dataHora, diasAtrasISO, hojeISO, int, num, pct } from "../fmt";
+import { Abas, Barras, Campo, Card, Chip, Detalhe, Estado, Gaveta, Info, Kpi, Multi } from "../components/ui";
+import { data, dataHora, fimMesAnterior, hojeISO, inicioMesISO, inicioMesesAtras, int, num, pct } from "../fmt";
 import { useApi } from "../hooks";
+import { AbaBmh, AbaFilaLeitos, AbaRegistros, AbaVisao, FiltrosLeitos, faixaOcupacao } from "./LeitosAbas";
 
-type Aba = "mapa" | "emergencia" | "indicadores" | "movimentacoes";
+type Aba = "visao" | "mapa" | "emergencia" | "indicadores" | "fila" | "registros";
 
 const COR_STATUS: Record<string, string> = { LIVRE: "livre", OCUPADO: "ocupado", IMPEDIDO: "impedido", RESERVADO: "reservado" };
+const ROTULO_STATUS: Record<string, string> = { LIVRE: "Livre", OCUPADO: "Ocupado", IMPEDIDO: "Impedido", RESERVADO: "Reservado" };
+
+function IconeLeito() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 18V7M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5M7 11.5a1.5 1.5 0 1 0 0-.01" />
+    </svg>
+  );
+}
 
 export default function Leitos() {
-  const [aba, setAba] = useState<Aba>("mapa");
+  const [aba, setAba] = useState<Aba>("visao");
+  const [verFiltros, setVerFiltros] = useState(false);
   const [andar, setAndar] = useState("");
+  const [setor, setSetor] = useState<string[]>([]);
   const [dataCenso, setDataCenso] = useState("");
-  const [inicio, setInicio] = useState(diasAtrasISO(30));
+  const [inicio, setInicio] = useState(inicioMesISO());
   const [fim, setFim] = useState(hojeISO());
-  const [emerg, setEmerg] = useState(false);
-  const [pagina, setPagina] = useState(1);
-  const [leitoSel, setLeitoSel] = useState<any>(null);
+  const [lista, setLista] = useState("internados");
   const [predio, andarN] = andar ? andar.split("-").map(Number) : [undefined, undefined];
+  const f: FiltrosLeitos = { inicio, fim, predio, andar: andarN, setor };
 
   const opcoes = useApi<any>("/leitos/opcoes");
-  const mapa = useApi<any>(aba === "mapa" || aba === "emergencia" ? "/leitos/mapa" : null, {
-    tipo: aba === "emergencia" ? "emergencia" : "hospitalar",
-    data_censo: dataCenso || undefined,
-    predio: aba === "mapa" ? predio : undefined,
-    andar: aba === "mapa" ? andarN : undefined,
-  });
-  const serie = useApi<any>(aba === "indicadores" ? "/leitos/serie" : null, { inicio, fim, predio, andar: andarN });
-  const saidas = useApi<any>(aba === "indicadores" ? "/leitos/saidas" : null, { inicio, fim, incluir_emergencia: emerg, pagina });
-  const movs = useApi<any>(aba === "movimentacoes" ? "/leitos/movimentacoes" : null, { inicio, fim, pagina });
-
-  const porSetor = useMemo(() => {
-    const g: Record<string, any[]> = {};
-    for (const l of mapa.dados?.leitos ?? []) (g[`${l.enfermaria} · ${l.setor ?? ""}`] ??= []).push(l);
-    return Object.entries(g);
-  }, [mapa.dados]);
-  const ind = mapa.dados?.indicadores;
+  const ultimas = useApi<Record<string, any>>("/importacoes/ultimas");
+  const ehMapa = aba === "mapa" || aba === "emergencia";
+  const ativos = (andar ? 1 : 0) + (setor.length ? 1 : 0);
+  const atalhos: [string, string, string][] = [
+    ["Este mês", inicioMesISO(), hojeISO()],
+    ["Mês anterior", inicioMesesAtras(2), fimMesAnterior()],
+    ["3 meses", inicioMesesAtras(3), hojeISO()],
+    ["Este ano", `${hojeISO().slice(0, 4)}-01-01`, hojeISO()],
+  ];
+  const atalhoAtivo = atalhos.findIndex(([, i, x]) => i === inicio && x === fim);
+  const censo = ultimas.dados?.leitos_hospitalar;
+  const esus = ultimas.dados?.internacoes;
+  const irPara = (a: Aba, l?: string) => { if (l) setLista(l); setAba(a); };
 
   return (
     <>
       <Cabecalho titulo="Gestão de Leitos"
-        sub={mapa.dados?.referencia ? `Censo de ${dataHora(mapa.dados.referencia)}` : "Relação de leitos, movimentação e internações"}
-        acoes={<button onClick={() => window.print()}>Imprimir / PDF</button>} />
-      <Abas<Aba> abas={[["mapa", "Mapa de leitos"], ["emergencia", "Emergência"], ["indicadores", "Indicadores e saídas"], ["movimentacoes", "Movimentações"]]}
-        ativa={aba} onChange={(a) => { setAba(a); setPagina(1); }} />
+        sub={<>
+          {censo ? <>Censo de {dataHora(censo.referencia ?? censo.concluido_em)}</> : <>Relação de leitos ainda não importada</>}
+          {esus && <> · e-SUS importado em {dataHora(esus.referencia ?? esus.concluido_em)}</>}
+          {!ehMapa && <> · Período de {data(inicio)} a {data(fim)}</>}
+          {" · "}{ativos ? `${ativos} filtro(s) aplicado(s)` : "todos os andares"}
+        </>}
+        acoes={<>
+          <button onClick={() => window.print()}>Imprimir / PDF</button>
+          {ativos > 0 && <button onClick={() => { setAndar(""); setSetor([]); }}>Limpar filtros</button>}
+          <button className={verFiltros ? "ativo" : ""} onClick={() => setVerFiltros(!verFiltros)}>Filtros {ativos ? `(${ativos})` : ""}</button>
+        </>} />
+      <Abas<Aba> abas={[["visao", "Visão geral"], ["mapa", "Mapa de leitos"], ["emergencia", "Emergência"], ["indicadores", "Indicadores (BMH)"],
+        ["fila", "Fila cirúrgica"], ["registros", "Registros"]]} ativa={aba} onChange={setAba} />
 
-      <div className="filtros filtros-inline">
-        {aba === "mapa" || aba === "indicadores" ? (
-          <Campo rotulo="Andar">
-            <select value={andar} onChange={(e) => setAndar(e.target.value)}>
-              <option value="">Todos os andares</option>
-              {(opcoes.dados?.andares ?? []).map((a: any) => <option key={`${a.predio}-${a.andar}`} value={`${a.predio}-${a.andar}`}>{a.rotulo}</option>)}
-            </select>
-          </Campo>
-        ) : null}
-        {(aba === "mapa" || aba === "emergencia") && (
-          <Campo rotulo="Data do censo"><input type="date" value={dataCenso} onChange={(e) => setDataCenso(e.target.value)} /></Campo>
-        )}
-        {(aba === "indicadores" || aba === "movimentacoes") && (
-          <>
-            <Campo rotulo="De"><input type="date" value={inicio} onChange={(e) => { setInicio(e.target.value); setPagina(1); }} /></Campo>
-            <Campo rotulo="Até"><input type="date" value={fim} onChange={(e) => { setFim(e.target.value); setPagina(1); }} /></Campo>
-          </>
-        )}
-        {aba === "indicadores" && (
-          <label className="caixa"><input type="checkbox" checked={emerg} onChange={(e) => setEmerg(e.target.checked)} /> Incluir emergência nas saídas</label>
-        )}
-      </div>
-
-      {(aba === "mapa" || aba === "emergencia") && (
-        <Estado carregando={mapa.carregando} erro={mapa.erro} vazio={mapa.dados && !mapa.dados.referencia}>
-          {ind && (
+      {verFiltros && (
+        <div className="filtros">
+          {ehMapa ? (
+            <Campo rotulo="Data do censo"><input type="date" value={dataCenso} onChange={(e) => setDataCenso(e.target.value)} /></Campo>
+          ) : (
             <>
-              <div className="grade-kpi">
-                <Kpi tom="destaque" rotulo={aba === "emergencia" ? "Macas" : "Leitos instalados"} valor={int(ind.instalados)} detalhe="Sem leitos virtuais" />
-                <Kpi rotulo="Operacionais" valor={int(ind.operacionais)} detalhe="Instalados − impedidos" />
-                <Kpi tom="info" rotulo="Ocupados" valor={int(ind.ocupados)} />
-                <Kpi tom="ok" rotulo="Livres" valor={int(ind.livres)} />
-                <Kpi tom="perigo" rotulo="Impedidos" valor={int(ind.impedidos)} />
-                <Kpi tom="alerta" rotulo="Reservados" valor={int(ind.reservados)} />
-                <Kpi tom={ind.taxa_ocupacao >= ind.meta_ocupacao[0] && ind.taxa_ocupacao <= ind.meta_ocupacao[1] ? "ok" : "alerta"}
-                  rotulo="Taxa de ocupação" valor={pct(ind.taxa_ocupacao)} detalhe={`Meta ${ind.meta_ocupacao[0]}–${ind.meta_ocupacao[1]}% · ocupados ÷ operacionais`} />
-                <Kpi rotulo="Internados há mais de 30 dias" valor={int(ind.acima_30_dias)} detalhe={`Média de ${num(ind.media_dias_internados, 1)} dias internados`} />
-              </div>
-              <div className="grade-2">
-                <Card titulo="Mapa atual" subtitulo={<span className="legenda"><i className="livre" />Livre <i className="ocupado" />Ocupado <i className="impedido" />Impedido <i className="reservado" />Reservado</span>} className="largura-total">
-                  {porSetor.map(([setor, leitos]) => (
-                    <div key={setor} className="setor">
-                      <div className="setor-nome">{setor} <span className="muted">· {leitos.filter((l) => l.status === "OCUPADO").length}/{leitos.length}</span></div>
-                      <div className="leitos">
-                        {leitos.map((l) => (
-                          <button key={l.id} className={`leito ${COR_STATUS[l.status] ?? "outro"} ${l.longa_permanencia ? "longa" : ""}`}
-                            title={`${l.codigo} · ${l.status}${l.paciente ? " · " + l.paciente : ""}${l.motivo_impedimento ? " · " + l.motivo_impedimento : ""}`}
-                            onClick={() => setLeitoSel(l)}>
-                            {l.leito}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </Card>
-                {aba === "mapa" ? (
-                  <Card titulo="Impedimentos por motivo">
-                    {Object.keys(mapa.dados.impedimentos).length ? <Barras itens={objParaLista(mapa.dados.impedimentos).map((x) => ({ rotulo: x.nome, valor: x.valor }))} /> : <p className="muted">Nenhum leito impedido.</p>}
-                  </Card>
-                ) : (
-                  <Card titulo="Situação dos pacientes na emergência" subtitulo="Inclui quem aguarda leito de internação">
-                    <Barras itens={objParaLista(mapa.dados.situacoes).map((x) => ({ rotulo: x.nome, valor: x.valor }))} />
-                  </Card>
-                )}
-                <Card titulo="Ocupação por setor">
-                  <div className="tabela-rolagem">
-                    <table className="tabela">
-                      <thead><tr><th>Enf.</th><th>Setor</th><th>Total</th><th>Ocup.</th><th>Livres</th><th>Imped.</th><th>Reserv.</th></tr></thead>
-                      <tbody>
-                        {mapa.dados.por_setor.map((s: any) => (
-                          <tr key={s.enfermaria + s.setor}><td>{s.enfermaria}</td><td>{s.setor}</td><td>{s.total}</td><td>{s.OCUPADO ?? 0}</td><td>{s.LIVRE ?? 0}</td><td>{s.IMPEDIDO ?? 0}</td><td>{s.RESERVADO ?? 0}</td></tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </Card>
+              <Campo rotulo="De"><input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></Campo>
+              <Campo rotulo="Até"><input type="date" value={fim} onChange={(e) => setFim(e.target.value)} /></Campo>
+              <div className="atalhos-periodo campo-atalhos">
+                {atalhos.map(([rot, i, x], n) => (
+                  <button key={rot} className={n === atalhoAtivo ? "ativo" : ""} onClick={() => { setInicio(i); setFim(x); }}>{rot}</button>
+                ))}
               </div>
             </>
           )}
-        </Estado>
-      )}
-
-      {aba === "indicadores" && (
-        <Estado carregando={saidas.carregando || serie.carregando} erro={saidas.erro || serie.erro}>
-          {saidas.dados && serie.dados && (
+          {aba !== "emergencia" && aba !== "fila" && (
             <>
-              <div className="grade-kpi">
-                <Kpi tom="destaque" rotulo="Ocupação média" valor={pct(serie.dados.taxa_ocupacao_media)} detalhe={`${serie.dados.pontos.length} censos diários importados`} />
-                <Kpi rotulo="Leitos operacionais (média)" valor={num(serie.dados.media_operacionais, 1)} />
-                <Kpi rotulo="Saídas hospitalares" valor={int(saidas.dados.saidas)} detalhe={`+${int(saidas.dados.saidas_leitos_virtuais)} em leitos virtuais`} />
-                <Kpi rotulo="Tempo médio de permanência" valor={<>{num(saidas.dados.tmp_dias, 1)} <small>dias</small></>} />
-                <Kpi rotulo="Giro de leitos" valor={num(saidas.dados.giro, 2)} detalhe="Saídas ÷ leitos operacionais" />
-                <Kpi tom="perigo" rotulo="Taxa de óbito" valor={pct(saidas.dados.taxa_obito, 2)} detalhe={`${int(saidas.dados.obitos)} óbitos`} />
-              </div>
-              <div className="grade-2">
-                <Card titulo="Evolução da ocupação" subtitulo="Um ponto por dia com censo importado" className="largura-total">
-                  {serie.dados.pontos.length ? (
-                    <GraficoLinha dados={serie.dados.pontos} x="data" rotuloX={(v) => data(v).slice(0, 5)}
-                      series={[{ chave: "taxa_ocupacao", nome: "Taxa de ocupação (%)" }]} />
-                  ) : <p className="muted">Importe a relação de leitos todos os dias, no mesmo horário, para formar a série.</p>}
-                </Card>
-                <Card titulo="Saídas por tipo"><GraficoRosca dados={objParaLista(saidas.dados.por_tipo).map((x) => ({ ...x, nome: ROTULO_SAIDA[x.nome] ?? x.nome }))} /></Card>
-                <Card titulo="Saídas por especialidade">
-                  <Barras itens={saidas.dados.por_especialidade.slice(0, 15).map((e: any) => ({ rotulo: e.especialidade, valor: e.saidas }))} />
-                </Card>
-              </div>
-              <Card titulo="Saídas hospitalares" subtitulo="Fonte: relatório de internação do e-SUS Report">
-                <div className="tabela-rolagem">
-                  <table className="tabela">
-                    <thead><tr><th>Paciente</th><th>Especialidade</th><th>Leito</th><th>Internação</th><th>Alta</th><th>Dias</th><th>Tipo de saída</th></tr></thead>
-                    <tbody>
-                      {saidas.dados.lista.itens.map((s: any) => (
-                        <tr key={s.registro}><td><b>{s.paciente}</b>{s.virtual && <Chip>Virtual</Chip>}</td><td>{s.especialidade}</td><td>{s.leito}</td>
-                          <td>{data(s.data_internacao)}</td><td>{data(s.data_alta)}</td><td>{num(s.dias, 1)}</td><td>{s.tipo_alta}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <Paginador {...saidas.dados.lista} onChange={setPagina} />
-              </Card>
+              <Campo rotulo="Andar">
+                <select value={andar} onChange={(e) => setAndar(e.target.value)}>
+                  <option value="">Todos os andares</option>
+                  {(opcoes.dados?.andares ?? []).map((a: any) => <option key={`${a.predio}-${a.andar}`} value={`${a.predio}-${a.andar}`}>{a.rotulo}</option>)}
+                </select>
+              </Campo>
+              <Multi rotulo="Setor / enfermaria" opcoes={opcoes.dados?.setores_hospitalar ?? []} valor={setor} onChange={setSetor} />
             </>
           )}
-        </Estado>
+        </div>
       )}
 
-      {aba === "movimentacoes" && (
-        <Estado carregando={movs.carregando} erro={movs.erro}>
-          {movs.dados && (
-            <>
-              <div className="grade-kpi">
-                <Kpi tom="destaque" rotulo="Entradas em leito" valor={int(movs.dados.entradas_no_periodo)} />
-                <Kpi rotulo="Transferências internas" valor={int(movs.dados.transferencias_internas)} />
-                <Kpi rotulo="Pacientes movimentados" valor={int(movs.dados.pacientes)} />
-                <Kpi rotulo="Passagens no período" valor={int(movs.dados.passagens)} />
-              </div>
-              <Card titulo="Passagens por leito" subtitulo="Fonte: histórico de movimentação do SMSRio (exportação de até 7 dias)">
-                <div className="tabela-rolagem">
-                  <table className="tabela">
-                    <thead><tr><th>Paciente</th><th>Grupo</th><th>Clínica</th><th>Leito</th><th>Entrada</th><th>Saída</th><th>Horas</th><th>Transf. interna</th></tr></thead>
-                    <tbody>
-                      {movs.dados.lista.itens.map((p: any, i: number) => (
-                        <tr key={i}><td><b>{p.paciente}</b></td><td>{p.grupo}</td><td>{p.tipo_clinico}</td><td>{p.leito}</td>
-                          <td>{dataHora(p.entrada)}</td><td>{p.saida ? dataHora(p.saida) : <Chip tom="info">No leito</Chip>}</td>
-                          <td>{num(p.horas, 1)}</td><td>{p.transferencia_interna ? "Sim" : "Não"}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <Paginador {...movs.dados.lista} onChange={setPagina} />
-              </Card>
-            </>
-          )}
-        </Estado>
-      )}
-
-      <Gaveta aberta={!!leitoSel} titulo={leitoSel ? `Leito ${leitoSel.codigo}` : ""} onFechar={() => setLeitoSel(null)}>
-        {leitoSel && (
-          <>
-            <p><Chip tom={COR_STATUS[leitoSel.status] === "livre" ? "ok" : COR_STATUS[leitoSel.status] === "impedido" ? "perigo" : "info"}>{leitoSel.status}</Chip> {leitoSel.setor}</p>
-            <Detalhe itens={[
-              ["Paciente", leitoSel.paciente], ["Prontuário", leitoSel.prontuario], ["Sexo", leitoSel.sexo], ["CID", leitoSel.cid],
-              ["Internado desde", dataHora(leitoSel.internado_desde)], ["Neste leito desde", dataHora(leitoSel.no_leito_desde)],
-              ["Dias internado", leitoSel.dias_internado], ["Situação", leitoSel.situacao], ["Modo ventilatório", leitoSel.modo_ventilatorio],
-              ["Motivo do impedimento", leitoSel.motivo_impedimento], ["Impedido desde", dataHora(leitoSel.impedido_desde)],
-              ["Reserva para", leitoSel.reserva_paciente], ["Previsão da reserva", dataHora(leitoSel.reserva_previsao)],
-            ]} />
-          </>
-        )}
-      </Gaveta>
+      {aba === "visao" && <AbaVisao f={f} irPara={irPara} />}
+      {ehMapa && <AbaMapa tipo={aba === "emergencia" ? "emergencia" : "hospitalar"} dataCenso={dataCenso} predio={predio} andar={andarN} setor={setor} />}
+      {aba === "indicadores" && <AbaBmh f={f} />}
+      {aba === "fila" && <AbaFilaLeitos f={f} />}
+      {aba === "registros" && <AbaRegistros f={f} lista={lista} setLista={setLista} />}
     </>
   );
 }
 
-const ROTULO_SAIDA: Record<string, string> = { alta: "Alta", obito: "Óbito", transferencia: "Transferência externa", evasao: "Evasão", outros: "Outros" };
+function AbaMapa({ tipo, dataCenso, predio, andar, setor }: { tipo: "hospitalar" | "emergencia"; dataCenso: string; predio?: number; andar?: number; setor: string[] }) {
+  const emerg = tipo === "emergencia";
+  const mapa = useApi<any>("/leitos/mapa", {
+    tipo, data_censo: dataCenso || undefined, predio: emerg ? undefined : predio, andar: emerg ? undefined : andar, setor: emerg ? [] : setor,
+  });
+  const [status, setStatus] = useState<string[]>([]);
+  const [busca, setBusca] = useState("");
+  const [leitoSel, setLeitoSel] = useState<any>(null);
+  const hist = useApi<any>(leitoSel ? `/leitos/leito/${leitoSel.id}` : null);
+  const ind = mapa.dados?.indicadores;
+  const todos: any[] = mapa.dados?.leitos ?? [];
+  const contagem = useMemo(() => { const a: Record<string, number> = {}; for (const l of todos) a[l.status] = (a[l.status] ?? 0) + 1; return a; }, [todos]);
+  const vis = todos.filter((l) => (!status.length || status.includes(l.status))
+    && (!busca || `${l.codigo} ${l.paciente ?? ""} ${l.setor ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
+  const porSetor = useMemo(() => {
+    const g: Record<string, any[]> = {};
+    for (const l of vis) (g[`${l.enfermaria} · ${l.setor ?? ""}`] ??= []).push(l);
+    return Object.entries(g);
+  }, [vis]);
+  const faixa = faixaOcupacao(ind?.taxa_ocupacao);
+  const alternar = (s: string) => setStatus(status.includes(s) ? status.filter((x) => x !== s) : [...status, s]);
+
+  return (
+    <Estado carregando={mapa.carregando} erro={mapa.erro} vazio={mapa.dados && !mapa.dados.referencia}>
+      {ind && (
+        <>
+          <div className="grade-kpi">
+            <Kpi tom="destaque" rotulo={emerg ? "Macas" : "Leitos instalados"} valor={int(ind.instalados)} detalhe="Sem leitos virtuais" />
+            <Kpi rotulo="Operacionais" valor={int(ind.operacionais)} detalhe="Instalados − impedidos" />
+            <Kpi tom="info" rotulo="Ocupados" valor={int(ind.ocupados)} />
+            <Kpi tom="ok" rotulo="Livres" valor={int(ind.livres)} />
+            <Kpi tom="perigo" rotulo="Impedidos" valor={int(ind.impedidos)} />
+            <Kpi tom="alerta" rotulo="Reservados" valor={int(ind.reservados)} />
+            <Kpi tom={faixa.tom === "ok" ? "ok" : faixa.tom === "perigo" ? "perigo" : "alerta"} rotulo="Taxa de ocupação" valor={pct(ind.taxa_ocupacao)}
+              detalhe={`${faixa.texto} · meta ${ind.meta_ocupacao[0]}–${ind.meta_ocupacao[1]}%`} info="Ocupados ÷ operacionais no censo escolhido." />
+            <Kpi rotulo="Internados há mais de 30 dias" valor={int(ind.acima_30_dias)} detalhe={`Média de ${num(ind.media_dias_internados, 1)} dias internados`}
+              info="Pacientes do censo com mais de 30 dias desde a internação. No mapa, aparecem com um ponto vermelho." />
+          </div>
+          <div className="grade-2">
+            <Card titulo={`Mapa dos leitos · ${dataHora(mapa.dados.referencia)}`} className="largura-total"
+              subtitulo={`${vis.length} de ${todos.length} ${emerg ? "macas" : "leitos"} · clique em um leito para ver os detalhes`}
+              info="Cada quadrado é um leito do censo, agrupado por enfermaria. Clique nos status para filtrar e use a busca para achar um leito, paciente ou setor."
+              acoes={<input className="busca-mapa" placeholder="Buscar leito, paciente ou setor…" value={busca} onChange={(e) => setBusca(e.target.value)} />}>
+              <div className="filtro-status">
+                {Object.keys(COR_STATUS).map((s) => (
+                  <button key={s} className={`chip-status ${COR_STATUS[s]} ${status.includes(s) ? "ativo" : ""}`} onClick={() => alternar(s)}>
+                    <i /> {ROTULO_STATUS[s]} <b>{int(contagem[s] ?? 0)}</b>
+                  </button>
+                ))}
+                {Object.keys(contagem).filter((s) => !COR_STATUS[s]).map((s) => (
+                  <button key={s} className={`chip-status outro ${status.includes(s) ? "ativo" : ""}`} onClick={() => alternar(s)}><i /> {s} <b>{contagem[s]}</b></button>
+                ))}
+                <span className="legenda-longa"><i /> Internado há mais de 30 dias</span>
+                {(status.length > 0 || busca) && <button className="link" onClick={() => { setStatus([]); setBusca(""); }}>Mostrar todos</button>}
+              </div>
+              {porSetor.map(([nome, leitos]) => {
+                const oc = leitos.filter((l) => l.status === "OCUPADO").length;
+                return (
+                  <div key={nome} className="setor">
+                    <div className="setor-nome">{nome} <span className="muted">· {oc}/{leitos.length} ocupados</span>
+                      <span className="setor-barra"><span style={{ width: `${(100 * oc) / (leitos.length || 1)}%` }} /></span></div>
+                    <div className="leitos">
+                      {leitos.map((l) => (
+                        <button key={l.id} className={`leito ${COR_STATUS[l.status] ?? "outro"} ${l.longa_permanencia ? "longa" : ""}`}
+                          title={`${l.codigo} · ${ROTULO_STATUS[l.status] ?? l.status}${l.paciente ? " · " + l.paciente : ""}${l.motivo_impedimento ? " · " + l.motivo_impedimento : ""}`}
+                          onClick={() => setLeitoSel(l)}>
+                          <IconeLeito /> {l.codigo}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+              {!porSetor.length && <p className="muted">Nenhum leito com esses critérios.</p>}
+            </Card>
+            {emerg ? (
+              <Card titulo="Situação dos pacientes na emergência" subtitulo="Inclui quem aguarda leito de internação">
+                <Barras classe="barras-medias" itens={objParaLista(mapa.dados.situacoes).map((x) => ({ rotulo: x.nome, valor: x.valor }))} />
+              </Card>
+            ) : (
+              <Card titulo="Impedimentos por motivo" subtitulo="Leitos impedidos neste censo">
+                {Object.keys(mapa.dados.impedimentos).length
+                  ? <Barras classe="barras-medias motivos" itens={objParaLista(mapa.dados.impedimentos).map((x) => ({ rotulo: x.nome, valor: x.valor, tom: "perigo" }))} />
+                  : <p className="muted">Nenhum leito impedido.</p>}
+              </Card>
+            )}
+            <Card titulo="Ocupação por enfermaria" info="Ocupados ÷ (total − impedidos) de cada enfermaria do censo.">
+              <div className="tabela-rolagem rolagem-curta">
+                <table className="tabela">
+                  <thead><tr><th>Enf.</th><th>Setor</th><th className="num">Total</th><th className="num">Ocup.</th><th className="num">Livres</th><th className="num">Imped.</th><th className="num">Reserv.</th><th className="num">Ocupação</th></tr></thead>
+                  <tbody>
+                    {mapa.dados.por_setor.map((s: any) => {
+                      const op = s.total - (s.IMPEDIDO ?? 0);
+                      return (
+                        <tr key={s.enfermaria + s.setor}><td>{s.enfermaria}</td><td>{s.setor}</td><td className="num">{s.total}</td><td className="num">{s.OCUPADO ?? 0}</td>
+                          <td className="num">{s.LIVRE ?? 0}</td><td className="num">{s.IMPEDIDO ?? 0}</td><td className="num">{s.RESERVADO ?? 0}</td>
+                          <td className="num">{pct(op ? (100 * (s.OCUPADO ?? 0)) / op : null, 0)}</td></tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </div>
+        </>
+      )}
+      <Gaveta aberta={!!leitoSel} titulo={leitoSel ? <>Leito {leitoSel.codigo} <small className="muted">· {leitoSel.setor}</small></> : ""} onFechar={() => setLeitoSel(null)}>
+        {leitoSel && (
+          <>
+            <p><Chip tom={{ livre: "ok", impedido: "perigo", reservado: "alerta" }[COR_STATUS[leitoSel.status] as string] ?? "info"}>{ROTULO_STATUS[leitoSel.status] ?? leitoSel.status}</Chip>
+              {leitoSel.longa_permanencia && <> <Chip tom="perigo">Mais de 30 dias</Chip></>}</p>
+            <h3 className="gaveta-titulo">Situação do leito</h3>
+            <Detalhe itens={[
+              ["Enfermaria", leitoSel.enfermaria], ["Andar", leitoSel.andar !== null && leitoSel.andar !== undefined ? `Prédio ${leitoSel.predio} · ${leitoSel.andar}º andar` : null],
+              ["Motivo do impedimento", leitoSel.motivo_impedimento], ["Impedido desde", leitoSel.impedido_desde && dataHora(leitoSel.impedido_desde)],
+              ["Reserva para", leitoSel.reserva_paciente], ["Previsão da reserva", leitoSel.reserva_previsao && dataHora(leitoSel.reserva_previsao)],
+            ].filter(([, v]) => v) as [string, any][]} />
+            {leitoSel.paciente && (
+              <>
+                <h3 className="gaveta-titulo">Paciente no censo</h3>
+                <Detalhe itens={[
+                  ["Paciente", leitoSel.paciente], ["Prontuário", leitoSel.prontuario], ["Sexo", leitoSel.sexo], ["CID", leitoSel.cid],
+                  ["Internado desde", dataHora(leitoSel.internado_desde)], ["Neste leito desde", dataHora(leitoSel.no_leito_desde)],
+                  ["Dias internado", leitoSel.dias_internado], ["Situação", leitoSel.situacao], ["Modo ventilatório", leitoSel.modo_ventilatorio],
+                ]} />
+              </>
+            )}
+            <h3 className="gaveta-titulo">Últimas passagens neste leito <Info texto="Do histórico de movimentação do SMSRio importado (até 30 passagens)." /></h3>
+            {hist.dados?.passagens?.length ? (
+              <table className="tabela tabela-compacta">
+                <thead><tr><th>Paciente</th><th>Entrada</th><th>Saída</th></tr></thead>
+                <tbody>{hist.dados.passagens.map((p: any, i: number) => (
+                  <tr key={i}><td>{p.paciente}{p.transferencia_interna && <small className="muted"> · transf.</small>}</td><td>{dataHora(p.entrada)}</td><td>{p.saida ? dataHora(p.saida) : <Chip tom="info">No leito</Chip>}</td></tr>
+                ))}</tbody>
+              </table>
+            ) : <p className="muted">{hist.carregando ? "Carregando…" : "Sem passagens importadas para este leito."}</p>}
+          </>
+        )}
+      </Gaveta>
+    </Estado>
+  );
+}

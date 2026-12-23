@@ -261,3 +261,423 @@ def historico_leito(leito_id: int, u: m.Usuario = Depends(usuario_atual), db: Se
     return {"codigo": leito.codigo, "setor": leito.setor, "tipo": leito.tipo,
             "passagens": [{"paciente": p.paciente if ident else mascarar_nome(p.paciente), "entrada": p.entrada,
                            "saida": p.saida, "transferencia_interna": p.transferencia_interna} for p in passagens]}
+
+
+# ---------------------------------------------------------------------------
+# Visão geral, quadro BMH, vínculo com a fila e registros detalhados
+# ---------------------------------------------------------------------------
+
+def _imps_diarias(db: Session, inicio: date, fim: date, tipo: str = "leitos_hospitalar") -> list[tuple[date, m.Importacao]]:
+    """Um censo por dia (o primeiro importado no dia) entre início e fim."""
+    imps = db.scalars(
+        select(m.Importacao).where(
+            m.Importacao.tipo == tipo, m.Importacao.status == "concluida",
+            m.Importacao.referencia >= datetime.combine(inicio, datetime.min.time()),
+            m.Importacao.referencia < datetime.combine(fim + timedelta(days=1), datetime.min.time()),
+        ).order_by(m.Importacao.referencia, m.Importacao.id)
+    ).all()
+    por_dia: dict[date, m.Importacao] = {}
+    for i in imps:
+        por_dia.setdefault(i.referencia.date(), i)
+    return sorted(por_dia.items())
+
+
+def _var(atual, anterior):
+    if atual is None or not anterior:
+        return None
+    return round(100 * (atual - anterior) / anterior, 1)
+
+
+def _internacoes(db: Session, campo, inicio: date, fim: date) -> list[m.Internacao]:
+    I = m.Internacao
+    return list(db.scalars(select(I).where(campo >= inicio, campo <= fim, I.emergencia.is_(False))))
+
+
+def _fluxo(db: Session, inicio: date, fim: date, predio=None, andar=None, setor=None) -> dict:
+    """Entradas, saídas e indicadores de produção hospitalar num período."""
+    I = m.Internacao
+    entradas = [r for r in _internacoes(db, I.data_internacao, inicio, fim) if not r.leito_virtual]
+    saidas = [r for r in _internacoes(db, I.data_alta, inicio, fim) if not r.leito_virtual]
+    dias = []
+    for d, imp in _imps_diarias(db, inicio, fim):
+        dias.append({"data": d, **_indicadores(_filtrar(_censo(db, imp), predio, andar, setor))})
+    pac_dia = sum(p["ocupados"] for p in dias)
+    leito_dia_op = sum(p["operacionais"] for p in dias)
+    media_op = leito_dia_op / len(dias) if dias else None
+    obitos = sum(1 for r in saidas if r.grupo_alta == "obito")
+    horas = [r.tempo_internacao_horas for r in saidas if r.tempo_internacao_horas is not None]
+    tmp = (pac_dia / len(saidas)) if (saidas and pac_dia) else (sum(horas) / len(horas) / 24 if horas else None)
+    return {
+        "dias": dias,
+        "entradas": len(entradas),
+        "saidas": len(saidas),
+        "obitos": obitos,
+        "taxa_obito": round(100 * obitos / len(saidas), 2) if saidas else None,
+        "tmp_dias": round(tmp, 1) if tmp is not None else None,
+        "giro": round(len(saidas) / media_op, 2) if media_op else None,
+        "pacientes_dia": pac_dia,
+        "leito_dia_operacional": leito_dia_op,
+        "taxa_ocupacao": round(100 * pac_dia / leito_dia_op, 1) if leito_dia_op else None,
+        "_entradas": entradas,
+        "_saidas": saidas,
+    }
+
+
+@router.get("/visao")
+def visao(
+    inicio: date,
+    fim: date,
+    predio: int | None = None,
+    andar: int | None = None,
+    setor: list[str] = Query(default=[]),
+    _: m.Usuario = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+):
+    """Visão geral: censo mais recente do período, médias, evolução diária e produção com comparação."""
+    imp = _ultima_importacao(db, "leitos_hospitalar", fim)
+    atual = _indicadores(_filtrar(_censo(db, imp), predio, andar, setor)) if imp else None
+    f = _fluxo(db, inicio, fim, predio, andar, setor)
+    n = (fim - inicio).days + 1
+    ant = _fluxo(db, inicio - timedelta(days=n), inicio - timedelta(days=1), predio, andar, setor)
+    dias = f.pop("dias")
+    ant.pop("dias")
+    entradas, saidas = f.pop("_entradas"), f.pop("_saidas")
+    ant.pop("_entradas"), ant.pop("_saidas")
+
+    def media(k):
+        return round(sum(p[k] for p in dias) / len(dias), 1) if dias else None
+
+    # impedimentos: média de leito-dia por motivo nos censos do período
+    imped = Counter()
+    for _d, i in _imps_diarias(db, inicio, fim):
+        for c in _filtrar(_censo(db, i), predio, andar, setor):
+            if c.status == "IMPEDIDO" and not c.leito.virtual:
+                imped[c.motivo_impedimento or "Sem motivo informado"] += 1
+    nd = len(dias) or 1
+    I = m.Internacao
+    internados = list(db.scalars(select(I).where(
+        I.data_internacao <= fim, (I.data_alta.is_(None)) | (I.data_alta > fim), I.emergencia.is_(False),
+        I.leito_virtual.is_(False))))
+
+    def por_esp(regs, cond=lambda r: True):
+        return [{"especialidade": e, "valor": v} for e, v in
+                Counter(r.especialidade or "Não informada" for r in regs if cond(r)).most_common()]
+
+    tmp_esp = defaultdict(list)
+    for r in saidas:
+        if r.tempo_internacao_horas is not None:
+            tmp_esp[r.especialidade or "Não informada"].append(r.tempo_internacao_horas / 24)
+    fluxo_dia = {inicio + timedelta(days=i): {"entradas": 0, "saidas": 0} for i in range(n)}
+    for r in entradas:
+        fluxo_dia[r.data_internacao]["entradas"] += 1
+    for r in saidas:
+        fluxo_dia[r.data_alta]["saidas"] += 1
+    return {
+        "referencia": imp.referencia if imp else None,
+        "fluxo_diario": [{"data": d, **v} for d, v in sorted(fluxo_dia.items())] if n <= 62 else [],
+        "atual": {**atual, "meta_ocupacao": META_OCUPACAO} if atual else None,
+        "medias": {k: media(k) for k in ("instalados", "impedidos", "operacionais", "ocupados", "livres", "reservados")},
+        "dias_com_censo": len(dias),
+        "dias_periodo": n,
+        "pontos": [{k: p[k] for k in ("data", "instalados", "operacionais", "ocupados", "livres", "impedidos",
+                                      "reservados", "taxa_ocupacao")} for p in dias],
+        **f,
+        "variacoes": {
+            "entradas": _var(f["entradas"], ant["entradas"]),
+            "saidas": _var(f["saidas"], ant["saidas"]),
+            "tmp_dias": _var(f["tmp_dias"], ant["tmp_dias"]),
+            "giro": _var(f["giro"], ant["giro"]),
+            "taxa_obito_pp": round(f["taxa_obito"] - ant["taxa_obito"], 2)
+            if f["taxa_obito"] is not None and ant["taxa_obito"] is not None else None,
+        },
+        "saidas_por_tipo": dict(Counter(r.grupo_alta or "outros" for r in saidas).most_common()),
+        "impedimentos": [{"motivo": k, "media": round(v / nd, 1), "leito_dia": v} for k, v in imped.most_common()],
+        "por_especialidade": {
+            "internados": por_esp(internados),
+            "entradas": por_esp(entradas),
+            "saidas": por_esp(saidas),
+            "obitos": por_esp(saidas, lambda r: r.grupo_alta == "obito"),
+            "tmp": sorted([{"especialidade": e, "valor": round(sum(v) / len(v), 1)} for e, v in tmp_esp.items()],
+                          key=lambda x: -x["valor"]),
+        },
+    }
+
+
+@router.get("/bmh")
+def bmh(
+    inicio: date,
+    fim: date,
+    predio: int | None = None,
+    andar: int | None = None,
+    setor: list[str] = Query(default=[]),
+    _: m.Usuario = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+):
+    """Quadro do Boletim de Movimentação Hospitalar (BMH) com memória de cálculo dos indicadores."""
+    f = _fluxo(db, inicio, fim, predio, andar, setor)
+    mensal = (fim - inicio).days > 31
+    chave = (lambda d: d.strftime("%Y-%m")) if mensal else (lambda d: d.isoformat())
+    colunas: list[str] = []
+    d = inicio
+    while d <= fim:
+        k = chave(d)
+        if k not in colunas:
+            colunas.append(k)
+        d += timedelta(days=1)
+    linhas = {k: defaultdict(int) for k in ("entradas", "altas", "altas_outros", "obitos", "transferencias", "pacientes_dia",
+                                           "leito_dia_operacional", "leito_dia_instalado", "impedidos", "censos")}
+    for r in f["_entradas"]:
+        linhas["entradas"][chave(r.data_internacao)] += 1
+    for r in f["_saidas"]:
+        g = r.grupo_alta or "outros"
+        alvo = {"alta": "altas", "obito": "obitos", "transferencia": "transferencias"}.get(g, "altas_outros")
+        linhas[alvo][chave(r.data_alta)] += 1
+    for p in f["dias"]:
+        k = chave(p["data"])
+        linhas["pacientes_dia"][k] += p["ocupados"]
+        linhas["leito_dia_operacional"][k] += p["operacionais"]
+        linhas["leito_dia_instalado"][k] += p["instalados"]
+        linhas["impedidos"][k] += p["impedidos"]
+        linhas["censos"][k] += 1
+    tabela = [{"chave": k, "valores": {c: v.get(c, 0) for c in colunas}, "total": sum(v.values())} for k, v in linhas.items()]
+    nd = len(f["dias"])
+    s, pd, ldo = f["saidas"], f["pacientes_dia"], f["leito_dia_operacional"]
+    ldi = sum(p["instalados"] for p in f["dias"])
+
+    def br(v, dec=0):
+        return f"{v:,.{dec}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+    def ind(nome, valor, num_, den, formula, unidade=""):
+        return {"indicador": nome, "valor": valor, "numerador": num_, "denominador": den, "formula": formula, "unidade": unidade}
+
+    instalados = f["dias"][-1]["instalados"] if nd else None
+    indicadores = [
+        ind("Entradas (internações)", f["entradas"], None, None, "Internações do e-SUS iniciadas no período, sem emergência e sem leitos virtuais"),
+        ind("Saídas hospitalares", s, None, None, "Altas + óbitos + transferências externas + outras saídas"),
+        ind("Óbitos", f["obitos"], None, None, "Saídas com tipo de alta óbito"),
+        ind("Pacientes-dia", pd, None, None, "Soma dos leitos ocupados em cada censo diário"),
+        ind("Leitos instalados", instalados, None, None, "Leitos do último censo, sem leitos virtuais"),
+        ind("Leito-dia instalado", ldi, f"{br(instalados or 0)} leitos", f"{nd} censo(s)", "Leitos instalados × dias com censo"),
+        ind("Leitos operacionais (média)", round(ldo / nd, 1) if nd else None, f"{br(ldo)} leito-dia", f"{nd} censo(s)", "Leito-dia operacional ÷ dias com censo"),
+        ind("Taxa de ocupação", round(100 * pd / ldo, 2) if ldo else None, f"{br(pd)} paciente-dia", f"{br(ldo)} leito-dia operacional", "Paciente-dia ÷ leito-dia operacional × 100", "%"),
+        ind("Média de pacientes/dia", round(pd / nd, 1) if nd else None, f"{br(pd)} paciente-dia", f"{nd} censo(s)", "Paciente-dia ÷ dias com censo"),
+        ind("Tempo médio de permanência", f["tmp_dias"], f"{br(pd)} paciente-dia", f"{br(s)} saídas", "Paciente-dia ÷ saídas", "dias"),
+        ind("Taxa de mortalidade", f["taxa_obito"], f"{br(f['obitos'])} óbito(s)", f"{br(s)} saídas", "Óbitos ÷ saídas × 100", "%"),
+        ind("Giro de leitos", f["giro"], f"{br(s)} saídas", f"{br(ldo / nd if nd else 0, 1)} leitos operacionais", "Saídas ÷ média de leitos operacionais"),
+        ind("Intervalo de substituição", round((ldo - pd) / s, 2) if s and ldo else None, f"{br(ldo - pd)} leito-dia ocioso", f"{br(s)} saídas",
+            "(Leito-dia operacional − paciente-dia) ÷ saídas", "dias"),
+    ]
+    return {"mensal": mensal, "colunas": colunas, "linhas": tabela, "indicadores": indicadores,
+            "dias_com_censo": nd, "dias_periodo": (fim - inicio).days + 1}
+
+
+@router.get("/fila")
+def vinculo_fila(
+    inicio: date,
+    fim: date,
+    _: m.Usuario = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+):
+    """Internações do período ligadas à Fila Cirúrgica (pelo prontuário), por ano de entrada na fila."""
+    entradas = [r for r in _internacoes(db, m.Internacao.data_internacao, inicio, fim) if not r.leito_virtual]
+    prons = {r.prontuario for r in entradas if r.prontuario}
+    fila = defaultdict(list)
+    if prons:
+        for f in db.scalars(select(m.FilaCirurgica).where(m.FilaCirurgica.prontuario.in_(prons))):
+            fila[f.prontuario].append(f)
+    ligados = []
+    for r in entradas:
+        cands = [f for f in fila.get(r.prontuario, []) if f.data_entrada <= r.data_internacao]
+        if cands:
+            f = max(cands, key=lambda x: x.data_entrada)
+            ligados.append((r, f))
+    anos = sorted({f.data_entrada.year for _, f in ligados})
+    matriz = defaultdict(Counter)
+    for _r, f in ligados:
+        matriz[f.especialidade][f.data_entrada.year] += 1
+    esperas = [(r.data_internacao - f.data_entrada).days for r, f in ligados]
+    proc = Counter(f.procedimento for _, f in ligados)
+    return {
+        "internacoes": len(entradas),
+        "com_vinculo": len(ligados),
+        "percentual": round(100 * len(ligados) / len(entradas), 1) if entradas else None,
+        "mediana_espera_dias": mediana(esperas),
+        "acima_1_ano": sum(1 for e in esperas if e > 365),
+        "anos": anos,
+        "matriz": sorted([{"especialidade": e, "valores": {str(a): c.get(a, 0) for a in anos}, "total": sum(c.values())}
+                          for e, c in matriz.items()], key=lambda x: -x["total"]),
+        "por_ano": [{"ano": a, "valor": sum(c.get(a, 0) for c in matriz.values())} for a in anos],
+        "procedimentos": [{"procedimento": p, "valor": v} for p, v in proc.most_common(15)],
+    }
+
+
+LISTAS = {
+    "internados": "Internados no censo",
+    "status": "Status dos leitos no censo",
+    "impedidos": "Leitos impedidos",
+    "reservas": "Reservas",
+    "entradas": "Internações (entradas)",
+    "saidas": "Saídas hospitalares",
+    "transferencias": "Movimentações internas",
+    "passagens": "Passagens por leito",
+    "ocupacao": "Ocupação diária",
+}
+
+
+def _ordenar(linhas: list[dict], campo: str | None, desc: bool) -> list[dict]:
+    if not campo:
+        return linhas
+    com = [x for x in linhas if x.get(campo) is not None]
+    sem = [x for x in linhas if x.get(campo) is None]
+    com.sort(key=lambda x: (str(type(x[campo])), x[campo]), reverse=desc)
+    return com + sem
+
+
+@router.get("/registros")
+def registros(
+    lista: str = Query("internados", pattern="^(" + "|".join(LISTAS) + ")$"),
+    inicio: date | None = None,
+    fim: date | None = None,
+    predio: int | None = None,
+    andar: int | None = None,
+    setor: list[str] = Query(default=[]),
+    ordenar: str | None = None,
+    desc: bool = False,
+    pagina_n: int = Query(1, alias="pagina", ge=1),
+    por_pagina: int = Query(25, ge=5, le=10000),
+    u: m.Usuario = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+):
+    """Tabelas detalhadas da Gestão de Leitos, todas com a mesma forma: colunas + linhas."""
+    fim = fim or date.today()
+    inicio = inicio or fim - timedelta(days=30)
+    ident = ve_identificacao(u)
+    nome = (lambda s: s if ident else mascarar_nome(s))  # noqa: E731
+    C = lambda chave, rotulo, tipo="texto": {"chave": chave, "rotulo": rotulo, "tipo": tipo}  # noqa: E731
+    linhas: list[dict] = []
+    ref = None
+
+    if lista in ("internados", "status", "reservas"):
+        imp = _ultima_importacao(db, "leitos_hospitalar", fim)
+        censo = _filtrar(_censo(db, imp), predio, andar, setor) if imp else []
+        ref = imp.referencia if imp else None
+        agora = ref or datetime.now()
+        if lista == "internados":
+            colunas = [C("leito", "Leito"), C("setor", "Setor"), C("paciente", "Paciente"), C("prontuario", "Prontuário"),
+                       C("sexo", "Sexo"), C("cid", "CID"), C("internado_desde", "Internado desde", "datahora"),
+                       C("dias", "Dias", "numero"), C("situacao", "Situação")]
+            for c in censo:
+                if c.status not in OCUPADOS or c.leito.virtual:
+                    continue
+                linhas.append({"leito": c.leito.codigo, "setor": c.leito.setor, "paciente": nome(c.paciente) if c.paciente else None,
+                               "prontuario": c.prontuario if ident else None, "sexo": c.sexo, "cid": c.cid,
+                               "internado_desde": c.data_internacao,
+                               "dias": (agora - c.data_internacao).days if c.data_internacao else None,
+                               "situacao": c.situacao_permanencia})
+        elif lista == "status":
+            colunas = [C("leito", "Leito"), C("enfermaria", "Enf."), C("setor", "Setor"), C("status", "Status", "status"),
+                       C("paciente", "Paciente"), C("desde", "Desde", "datahora"), C("motivo", "Motivo")]
+            for c in censo:
+                desde = c.data_internacao_leito if c.status in OCUPADOS else c.data_impedimento if c.status == "IMPEDIDO" else c.reserva_solicitada_em
+                linhas.append({"leito": c.leito.codigo, "enfermaria": c.leito.enfermaria_num, "setor": c.leito.setor,
+                               "status": c.status, "paciente": nome(c.paciente) if c.paciente else None, "desde": desde,
+                               "motivo": c.motivo_impedimento})
+        else:
+            colunas = [C("leito", "Leito"), C("setor", "Setor"), C("paciente", "Reserva para"),
+                       C("solicitada", "Solicitada em", "datahora"), C("previsao", "Previsão", "datahora"),
+                       C("espera_h", "Horas aguardando", "numero")]
+            for c in censo:
+                if c.status != "RESERVADO":
+                    continue
+                linhas.append({"leito": c.leito.codigo, "setor": c.leito.setor,
+                               "paciente": nome(c.reserva_paciente) if c.reserva_paciente else None,
+                               "solicitada": c.reserva_solicitada_em, "previsao": c.reserva_previsao,
+                               "espera_h": round((agora - c.reserva_solicitada_em).total_seconds() / 3600, 1) if c.reserva_solicitada_em else None})
+
+    elif lista == "impedidos":
+        colunas = [C("leito", "Leito"), C("setor", "Setor"), C("motivo", "Motivo"), C("inicio", "Início do bloqueio", "datahora"),
+                   C("ultimo", "Último censo bloqueado", "datahora"), C("censos", "Censos bloqueados", "numero"),
+                   C("situacao", "Situação", "status")]
+        diarias = _imps_diarias(db, inicio, fim)
+        episodios: dict[tuple, dict] = {}
+        ultimo_censo = diarias[-1][1].id if diarias else None
+        for _d, i in diarias:
+            for c in _filtrar(_censo(db, i), predio, andar, setor):
+                if c.status != "IMPEDIDO" or c.leito.virtual:
+                    continue
+                k = (c.leito.id, c.motivo_impedimento, c.data_impedimento)
+                e = episodios.setdefault(k, {"leito": c.leito.codigo, "setor": c.leito.setor,
+                                             "motivo": c.motivo_impedimento or "Sem motivo informado",
+                                             "inicio": c.data_impedimento or i.referencia, "censos": 0})
+                e["censos"] += 1
+                e["ultimo"] = i.referencia
+                e["situacao"] = "IMPEDIDO" if i.id == ultimo_censo else "LIBERADO"
+        linhas = list(episodios.values())
+
+    elif lista in ("entradas", "saidas"):
+        I = m.Internacao
+        campo = I.data_internacao if lista == "entradas" else I.data_alta
+        colunas = [C("data", "Data", "data"), C("paciente", "Paciente"), C("prontuario", "Prontuário"),
+                   C("especialidade", "Especialidade"), C("unidade", "Unidade"), C("leito", "Leito"),
+                   C("internacao", "Internação", "data")]
+        if lista == "saidas":
+            colunas += [C("tipo", "Tipo de saída", "status"), C("dias", "Permanência (dias)", "numero")]
+        for r in _internacoes(db, campo, inicio, fim):
+            linhas.append({"data": r.data_internacao if lista == "entradas" else r.data_alta,
+                           "paciente": nome(r.paciente), "prontuario": r.prontuario if ident else None,
+                           "especialidade": r.especialidade, "unidade": r.unidade, "leito": r.leito_codigo,
+                           "internacao": r.data_internacao, "tipo": r.tipo_alta,
+                           "dias": round(r.tempo_internacao_horas / 24, 1) if r.tempo_internacao_horas else None,
+                           "virtual": r.leito_virtual})
+
+    elif lista in ("transferencias", "passagens"):
+        P = m.PassagemLeito
+        ini = datetime.combine(inicio, datetime.min.time())
+        fi = datetime.combine(fim + timedelta(days=1), datetime.min.time())
+        regs = list(db.scalars(select(P).where(P.entrada < fi, (P.saida.is_(None)) | (P.saida >= ini)).order_by(P.entrada)))
+        cod = lambda p: f"{p.enfermaria_num}.{p.leito.lstrip('0') or '0'}"  # noqa: E731
+        if lista == "passagens":
+            colunas = [C("entrada", "Entrada", "datahora"), C("saida", "Saída", "datahora"), C("paciente", "Paciente"),
+                       C("grupo", "Grupo"), C("clinica", "Clínica"), C("leito", "Leito"), C("horas", "Horas", "numero"),
+                       C("transferencia", "Transf. interna", "simnao")]
+            for p in regs:
+                linhas.append({"entrada": p.entrada, "saida": p.saida, "paciente": nome(p.paciente), "grupo": p.grupo,
+                               "clinica": p.tipo_clinico, "leito": cod(p), "transferencia": p.transferencia_interna,
+                               "horas": round((p.saida - p.entrada).total_seconds() / 3600, 1) if p.saida else None})
+        else:
+            colunas = [C("data", "Data", "datahora"), C("paciente", "Paciente"), C("leito_anterior", "Leito anterior"),
+                       C("leito_novo", "Leito novo"), C("clinica", "Clínica"), C("horas_anterior", "Horas no leito anterior", "numero")]
+            por_pac = defaultdict(list)
+            for p in db.scalars(select(P).where(P.cns.in_({p.cns for p in regs if p.cns})).order_by(P.entrada)) if regs else []:
+                por_pac[p.cns].append(p)
+            for p in regs:
+                if not p.transferencia_interna or not (ini <= p.entrada < fi):
+                    continue
+                antes = [q for q in por_pac.get(p.cns, []) if q.entrada < p.entrada]
+                a = antes[-1] if antes else None
+                linhas.append({"data": p.entrada, "paciente": nome(p.paciente), "leito_anterior": cod(a) if a else None,
+                               "leito_novo": cod(p), "clinica": p.tipo_clinico,
+                               "horas_anterior": round(((a.saida or p.entrada) - a.entrada).total_seconds() / 3600, 1) if a else None})
+
+    else:  # ocupacao
+        colunas = [C("data", "Data", "data"), C("instalados", "Instalados", "numero"), C("impedidos", "Impedidos", "numero"),
+                   C("reservados", "Reservados", "numero"), C("operacionais", "Operacionais", "numero"),
+                   C("ocupados", "Ocupados (paciente-dia)", "numero"), C("livres", "Livres", "numero"),
+                   C("taxa_ocupacao", "Taxa de ocupação", "pct")]
+        for d, i in _imps_diarias(db, inicio, fim):
+            x = _indicadores(_filtrar(_censo(db, i), predio, andar, setor))
+            linhas.append({"data": d, **{k: x[k] for k in ("instalados", "impedidos", "reservados", "operacionais",
+                                                            "ocupados", "livres", "taxa_ocupacao")}})
+
+    padrao = {"internados": ("dias", True), "status": ("leito", False), "impedidos": ("inicio", True),
+              "reservas": ("solicitada", False), "entradas": ("data", True), "saidas": ("data", True),
+              "transferencias": ("data", True), "passagens": ("entrada", True), "ocupacao": ("data", False)}[lista]
+    campo = ordenar if ordenar in {c["chave"] for c in colunas} else padrao[0]
+    linhas = _ordenar(linhas, campo, desc if ordenar else padrao[1])
+    return {"lista": lista, "titulo": LISTAS[lista], "referencia": ref, "colunas": colunas,
+            "ordenado_por": campo, "desc": desc if ordenar else padrao[1], **pagina(linhas, pagina_n, por_pagina)}
+
+
+@router.get("/listas")
+def listas(_: m.Usuario = Depends(usuario_atual)):
+    return [{"valor": k, "rotulo": v} for k, v in LISTAS.items()]

@@ -61,6 +61,19 @@ def test_telas(cliente):
     assert r["indicadores"]["taxa_ocupacao"] == 33.3
     r = cliente.get("/api/leitos/saidas?inicio=2026-12-01&fim=2026-12-31", headers=h).json()
     assert r["saidas"] == 2 and r["saidas_leitos_virtuais"] == 1 and r["por_tipo"]["evasao"] == 1
+    q = "?inicio=2020-01-01&fim=2030-12-31"
+    v = cliente.get("/api/leitos/visao" + q, headers=h).json()
+    assert v["atual"]["instalados"] == 4 and v["saidas"] == 2 and v["dias_com_censo"] >= 1
+    assert sum(x["valor"] for x in v["por_especialidade"]["saidas"]) == 2
+    b = cliente.get("/api/leitos/bmh" + q, headers=h).json()
+    assert b["mensal"] and any(i["indicador"] == "Taxa de ocupação" for i in b["indicadores"])
+    assert sum(l["total"] for l in b["linhas"] if l["chave"] in ("altas", "altas_outros", "obitos", "transferencias")) == 2
+    assert cliente.get("/api/leitos/fila" + q, headers=h).status_code == 200
+    for lista in ("internados", "status", "impedidos", "reservas", "entradas", "saidas", "transferencias", "passagens", "ocupacao"):
+        rr = cliente.get(f"/api/leitos/registros{q}&lista={lista}&ordenar=leito&desc=true", headers=h)
+        assert rr.status_code == 200, lista
+    st = cliente.get(f"/api/leitos/registros{q}&lista=status", headers=h).json()
+    assert st["total"] == 4 and st["colunas"][0]["chave"] == "leito"
 
 
 def test_perfis(cliente):
