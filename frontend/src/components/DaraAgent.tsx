@@ -944,13 +944,13 @@ export default function DaraAgent() {
                   </div>
                   <div className="dara-meta-chips">
                     <span className="chip chip-neutro">
-                      {kpiCount} {kpiCount === 1 ? "KPI" : "KPIs"}
+                      {kpiCount} {kpiCount === 1 ? "indicador" : "indicadores"}
                     </span>
                     <span className="chip chip-neutro">
                       {chartCount} {chartCount === 1 ? "gráfico" : "gráficos"}
                     </span>
                     <span className="chip chip-ok" title="Nenhum dado pessoal de paciente é enviado">
-                      Sem PII / LGPD
+                      Protegido · LGPD
                     </span>
                   </div>
                 </div>
@@ -1004,14 +1004,13 @@ export default function DaraAgent() {
               {mensagens.length === 0 && !carregando ? (
                 <div className="dara-boas-vindas">
                   <p>
-                    Olá! Sou a <b>Dara</b>, assistente analítica do Gestão HGB.
-                    Posso resumir os indicadores desta tela, apontar gargalos ou
-                    explicar qualquer gráfico.
+                    Olá! Sou a <b>Dara</b>, sua assistente no Gestão HGB.
+                    Posso resumir os números desta tela, mostrar o que merece mais
+                    atenção hoje ou explicar qualquer gráfico de forma simples.
                   </p>
                   <p className="muted">
-                    Escolha uma ação rápida acima, clique em{" "}
-                    <b>Explicar gráfico</b> nos painéis ou digite sua pergunta
-                    abaixo.
+                    Escolha uma opção acima, clique em <b>Explicar gráfico</b> nos
+                    painéis ou digite sua pergunta abaixo.
                   </p>
                 </div>
               ) : (
