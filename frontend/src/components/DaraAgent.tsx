@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import { useLocation } from "react-router-dom";
+import { useAuth } from "../auth";
 import {
   askDara,
   subscribeDaraActions,
@@ -467,7 +468,17 @@ function DaraPortraitStage({ mood }: { mood: AvatarMood }) {
   );
 }
 
+function getUserInitials(name?: string | null): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "EU";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export default function DaraAgent() {
+  const { usuario } = useAuth();
+  const userInitials = useMemo(() => getUserInitials(usuario?.nome), [usuario?.nome]);
+  const userLabel = useMemo(() => usuario?.nome?.split(/\s+/)[0] || "Você", [usuario?.nome]);
   const location = useLocation();
   const snapshot = useDaraSnapshot();
 
@@ -1028,76 +1039,101 @@ export default function DaraAgent() {
                 <div className="dara-mensagens">
                   {mensagens.map((m, msgIdx) =>
                     m.role === "user" ? (
-                      <div key={m.id} className="dara-msg dara-msg-user">
-                        <div className="dara-msg-meta">
-                          <span>Você</span>
-                          {m.chartTitle && (
-                            <span className="dara-msg-tag">
-                              {m.chartTitle}
-                            </span>
-                          )}
-                          <span>{m.timestamp}</span>
+                      <div key={m.id} className="dara-msg-row is-user">
+                        <div className="dara-msg dara-msg-user">
+                          <div className="dara-msg-meta">
+                            <span>{userLabel}</span>
+                            {m.chartTitle && (
+                              <span className="dara-msg-tag">
+                                {m.chartTitle}
+                              </span>
+                            )}
+                            <span>{m.timestamp}</span>
+                          </div>
+                          <p>{m.text}</p>
                         </div>
-                        <p>{m.text}</p>
+                        <span
+                          className="dara-chat-avatar dara-chat-avatar-user"
+                          title={usuario?.nome ?? "Você"}
+                          aria-hidden="true"
+                        >
+                          {userInitials}
+                        </span>
                       </div>
                     ) : (
-                      <div key={m.id} className="dara-msg dara-msg-assistant">
-                        <div className="dara-msg-meta">
-                          <span>Dara</span>
-                          <span>{m.timestamp}</span>
-                        </div>
-
-                        {m.error && (
-                          <div className="aviso aviso-erro dara-erro-box">
-                            <p>{m.error}</p>
-                            {m.retryPayload && (
-                              <button
-                                type="button"
-                                className="botao-mini"
-                                disabled={carregando}
-                                onClick={() => {
-                                  if (!m.retryPayload) return;
-                                  void enviarPergunta(
-                                    m.retryPayload.question,
-                                    m.retryPayload.mode,
-                                    m.retryPayload.focusedChart,
-                                  );
-                                }}
-                              >
-                                Tentar novamente
-                              </button>
-                            )}
+                      <div key={m.id} className="dara-msg-row is-assistant">
+                        <img
+                          src={POSTER_SRC.idle}
+                          alt="Dara"
+                          className="dara-chat-avatar dara-chat-avatar-dara"
+                          draggable={false}
+                        />
+                        <div className="dara-msg dara-msg-assistant">
+                          <div className="dara-msg-meta">
+                            <span>Dara</span>
+                            <span>{m.timestamp}</span>
                           </div>
-                        )}
 
-                        {m.response && (
-                          <TypedDaraReply
-                            response={m.response}
-                            animate={msgIdx === mensagens.length - 1}
-                            disabled={carregando}
-                            onProgress={rolarParaFim}
-                            onSelectSuggestion={(sug) => {
-                              const inferred = inferModeFromQuestion(sug);
-                              void enviarPergunta(
-                                sug,
-                                inferred,
-                                inferred === "explicar_grafico" ? focusedChart : null,
-                              );
-                            }}
-                          />
-                        )}
+                          {m.error && (
+                            <div className="aviso aviso-erro dara-erro-box">
+                              <p>{m.error}</p>
+                              {m.retryPayload && (
+                                <button
+                                  type="button"
+                                  className="botao-mini"
+                                  disabled={carregando}
+                                  onClick={() => {
+                                    if (!m.retryPayload) return;
+                                    void enviarPergunta(
+                                      m.retryPayload.question,
+                                      m.retryPayload.mode,
+                                      m.retryPayload.focusedChart,
+                                    );
+                                  }}
+                                >
+                                  Tentar novamente
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {m.response && (
+                            <TypedDaraReply
+                              response={m.response}
+                              animate={msgIdx === mensagens.length - 1}
+                              disabled={carregando}
+                              onProgress={rolarParaFim}
+                              onSelectSuggestion={(sug) => {
+                                const inferred = inferModeFromQuestion(sug);
+                                void enviarPergunta(
+                                  sug,
+                                  inferred,
+                                  inferred === "explicar_grafico" ? focusedChart : null,
+                                );
+                              }}
+                            />
+                          )}
+                        </div>
                       </div>
                     ),
                   )}
 
                   {carregando && (
-                    <div className="dara-msg dara-msg-assistant dara-carregando">
-                      <span className="dara-pulse-dots" aria-hidden="true">
-                        <i />
-                        <i />
-                        <i />
-                      </span>
-                      <span>Dara está analisando os indicadores…</span>
+                    <div className="dara-msg-row is-assistant">
+                      <img
+                        src={POSTER_SRC.thinking}
+                        alt="Dara"
+                        className="dara-chat-avatar dara-chat-avatar-dara"
+                        draggable={false}
+                      />
+                      <div className="dara-msg dara-msg-assistant dara-carregando">
+                        <span className="dara-pulse-dots" aria-hidden="true">
+                          <i />
+                          <i />
+                          <i />
+                        </span>
+                        <span>Dara está analisando os indicadores…</span>
+                      </div>
                     </div>
                   )}
                   <div ref={bottomRef} />
