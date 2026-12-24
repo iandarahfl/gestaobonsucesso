@@ -15,6 +15,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { requestDaraAction, summarizeChartSeries, updateDaraChart } from "../daraContext";
 
 export const CORES = ["#3D5950", "#8DB3A3", "#C79A4B", "#B0453A", "#4F6F8F", "#7B6A9E", "#9AA5A1", "#5E8C6A"];
 
@@ -30,7 +31,25 @@ function rotuloParcial(rotuloX: ((v: any) => string) | undefined, dados: any[], 
 
 const fmt = (v: any) => (typeof v === "number" ? v.toLocaleString("pt-BR") : v);
 
-export function GraficoLinha({ dados, x, series, altura = 260, rotuloX, rotulos, parcialUltimo, dominioY, faixaY }: {
+function dispararExplicacaoGrafico(
+  titulo: string,
+  tipo: "linha" | "barras" | "rosca",
+  dados: any[],
+  x: string,
+  series: { key: string; name: string; includeTopItems?: boolean }[],
+  notas?: string,
+) {
+  const summary = summarizeChartSeries(titulo, tipo, dados, x, series, notas);
+  updateDaraChart(summary);
+  requestDaraAction({
+    question: `Explique o gráfico "${titulo}" destacando tendência, variações e pontos de atenção.`,
+    mode: "explicar_grafico",
+    focusedChart: summary,
+    openDrawer: true,
+  });
+}
+
+export function GraficoLinha({ dados, x, series, altura = 260, rotuloX, rotulos, parcialUltimo, dominioY, faixaY, daraTitulo, daraNotas, explicavel }: {
   dominioY?: [any, any];
   faixaY?: { de: number; ate: number; rotulo?: string };
   rotulos?: boolean;
@@ -40,8 +59,13 @@ export function GraficoLinha({ dados, x, series, altura = 260, rotuloX, rotulos,
   series: { chave: string; nome: string; cor?: string }[];
   altura?: number;
   rotuloX?: (v: any) => string;
+  daraTitulo?: string;
+  daraNotas?: string;
+  explicavel?: boolean;
 }) {
-  return (
+  const mostrarExplicar = Boolean(daraTitulo || explicavel);
+  const titulo = daraTitulo ?? "Gráfico de evolução";
+  const grafico = (
     <ResponsiveContainer width="100%" height={altura}>
       <LineChart data={dados} margin={{ top: rotulos ? 24 : 10, right: 16, bottom: 0, left: -8 }}>
         <CartesianGrid stroke="#E5EBE8" vertical={false} />
@@ -60,9 +84,24 @@ export function GraficoLinha({ dados, x, series, altura = 260, rotuloX, rotulos,
       </LineChart>
     </ResponsiveContainer>
   );
+  if (!mostrarExplicar) return grafico;
+  return (
+    <div className="dara-grafico-wrap">
+      {dados.length > 0 && (
+        <button
+          type="button"
+          className="dara-explicar-btn sem-imprimir"
+          onClick={() => dispararExplicacaoGrafico(titulo, "linha", dados, x, series.map((s) => ({ key: s.chave, name: s.nome })), daraNotas)}
+        >
+          Explicar gráfico
+        </button>
+      )}
+      {grafico}
+    </div>
+  );
 }
 
-export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotuloX, horizontal, rotulos, parcialUltimo }: {
+export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotuloX, horizontal, rotulos, parcialUltimo, daraTitulo, daraNotas, explicavel }: {
   rotulos?: boolean;
   parcialUltimo?: boolean;
   dados: any[];
@@ -72,8 +111,13 @@ export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotul
   empilhado?: boolean;
   rotuloX?: (v: any) => string;
   horizontal?: boolean;
+  daraTitulo?: string;
+  daraNotas?: string;
+  explicavel?: boolean;
 }) {
-  return (
+  const mostrarExplicar = Boolean(daraTitulo || explicavel);
+  const titulo = daraTitulo ?? "Gráfico de barras";
+  const grafico = (
     <ResponsiveContainer width="100%" height={altura}>
       <BarChart data={dados} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: rotulos ? 24 : 10, right: rotulos && horizontal ? 48 : 16, bottom: 0, left: horizontal ? 40 : -8 }}>
         <CartesianGrid stroke="#E5EBE8" vertical={!!horizontal} horizontal={!horizontal} />
@@ -101,10 +145,33 @@ export function GraficoBarras({ dados, x, series, altura = 260, empilhado, rotul
       </BarChart>
     </ResponsiveContainer>
   );
+  if (!mostrarExplicar) return grafico;
+  return (
+    <div className="dara-grafico-wrap">
+      {dados.length > 0 && (
+        <button
+          type="button"
+          className="dara-explicar-btn sem-imprimir"
+          onClick={() => dispararExplicacaoGrafico(titulo, "barras", dados, x, series.map((s) => ({ key: s.chave, name: s.nome })), daraNotas)}
+        >
+          Explicar gráfico
+        </button>
+      )}
+      {grafico}
+    </div>
+  );
 }
 
-export function GraficoRosca({ dados, altura = 240 }: { dados: { nome: string; valor: number }[]; altura?: number }) {
-  return (
+export function GraficoRosca({ dados, altura = 240, daraTitulo, daraNotas, explicavel }: {
+  dados: { nome: string; valor: number }[];
+  altura?: number;
+  daraTitulo?: string;
+  daraNotas?: string;
+  explicavel?: boolean;
+}) {
+  const mostrarExplicar = Boolean(daraTitulo || explicavel);
+  const titulo = daraTitulo ?? "Gráfico de distribuição";
+  const grafico = (
     <ResponsiveContainer width="100%" height={altura}>
       <PieChart>
         <Pie data={dados} dataKey="valor" nameKey="nome" innerRadius="55%" outerRadius="85%" paddingAngle={2}>
@@ -116,6 +183,21 @@ export function GraficoRosca({ dados, altura = 240 }: { dados: { nome: string; v
         <Legend layout="vertical" align="right" verticalAlign="middle" iconType="circle" />
       </PieChart>
     </ResponsiveContainer>
+  );
+  if (!mostrarExplicar) return grafico;
+  return (
+    <div className="dara-grafico-wrap">
+      {dados.length > 0 && (
+        <button
+          type="button"
+          className="dara-explicar-btn sem-imprimir"
+          onClick={() => dispararExplicacaoGrafico(titulo, "rosca", dados, "nome", [{ key: "valor", name: "Quantidade", includeTopItems: true }], daraNotas)}
+        >
+          Explicar gráfico
+        </button>
+      )}
+      {grafico}
+    </div>
   );
 }
 

@@ -1,5 +1,7 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Cabecalho } from "../components/Layout";
+import { DaraKpiItem, DaraSnapshot, requestDaraAction, useRegisterDaraSnapshot } from "../daraContext";
 import { dataHora, int, pct } from "../fmt";
 import { useApi } from "../hooks";
 import { useAuth } from "../auth";
@@ -30,11 +32,64 @@ const desatualizado = (iso?: string) => !!iso && Date.now() - new Date(iso).getT
 export default function Inicio() {
   const { usuario } = useAuth();
   const primeiroNome = usuario?.nome?.split(" ")[0];
+  const inicioMes = inicioMesISO();
+  const hoje = hojeISO();
   const fila = useApi<any>("/fila/resumo");
-  const centro = useApi<any>("/centro/resumo", { inicio: inicioMesISO(), fim: hojeISO() });
+  const centro = useApi<any>("/centro/resumo", { inicio: inicioMes, fim: hoje });
   const leitos = useApi<any>("/leitos/mapa");
   const ultimas = useApi<Record<string, any>>("/importacoes/ultimas");
   const li = leitos.dados?.indicadores;
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    if (!fila.dados && !centro.dados && !li && !ultimas.dados) return null;
+    const chavesRelatorios = Object.keys(NOMES);
+    let atualizados = 0;
+    let desatualizados = 0;
+    for (const k of chavesRelatorios) {
+      const item = ultimas.dados?.[k];
+      if (item && !desatualizado(item.concluido_em)) {
+        atualizados++;
+      } else {
+        desatualizados++;
+      }
+    }
+    const kpis: DaraKpiItem[] = [
+      { label: "Pacientes em fila cirúrgica", value: fila.dados?.total ?? null, unit: "pacientes" },
+      { label: "Mediana de espera na fila", value: fila.dados?.mediana_espera_dias ?? null, unit: "dias" },
+      { label: "Cirurgias realizadas no mês", value: centro.dados?.realizadas ?? null, unit: "cirurgias" },
+      {
+        label: "Taxa de suspensão cirúrgica",
+        value: centro.dados?.taxa_suspensao ?? null,
+        unit: "%",
+        status: centro.dados?.taxa_suspensao != null && centro.dados.taxa_suspensao > 15 ? "alerta" : "ok",
+      },
+      {
+        label: "Taxa de ocupação de leitos",
+        value: li?.taxa_ocupacao ?? null,
+        unit: "%",
+        status: li?.taxa_ocupacao != null ? (li.taxa_ocupacao > 90 ? "perigo" : li.taxa_ocupacao > 85 || li.taxa_ocupacao < 80 ? "alerta" : "ok") : "neutro",
+      },
+      { label: "Leitos ocupados", value: li?.ocupados ?? null, unit: "leitos" },
+      { label: "Leitos operacionais", value: li?.operacionais ?? null, unit: "leitos" },
+      { label: "Relatórios atualizados", value: atualizados, unit: "relatórios", status: "ok" },
+      {
+        label: "Relatórios desatualizados ou pendentes",
+        value: desatualizados,
+        unit: "relatórios",
+        status: desatualizados > 0 ? "alerta" : "ok",
+      },
+    ];
+    return {
+      route: "/",
+      screenTitle: "Panorama do hospital",
+      filters: { inicio_mes: inicioMes, fim: hoje },
+      kpis,
+      seriesSummary: [],
+      updatedAt: new Date().toISOString(),
+    };
+  }, [fila.dados, centro.dados, li, ultimas.dados, inicioMes, hoje]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
 
   return (
     <>
@@ -45,7 +100,25 @@ export default function Inicio() {
           <p className="faixa-slogan">{SLOGAN}</p>
         </div>
       </section>
-      <Cabecalho titulo="Panorama do hospital" sub="Principais indicadores de cada módulo, com os dados da última importação." />
+      <Cabecalho
+        titulo="Panorama do hospital"
+        sub="Principais indicadores de cada módulo, com os dados da última importação."
+        acoes={
+          <button
+            type="button"
+            className="dara-atalho sem-imprimir"
+            onClick={() =>
+              requestDaraAction({
+                question: "Faça um resumo executivo do panorama atual do hospital, destacando os principais indicadores e alertas.",
+                mode: "resumo",
+                openDrawer: true,
+              })
+            }
+          >
+            Resumir panorama com Dara
+          </button>
+        }
+      />
       <div className="grade-3 grade-paineis">
         <Link to="/fila" className="painel-link">
           <h3>Fila Cirúrgica</h3>

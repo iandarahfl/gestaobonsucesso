@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
 import { Abas, Barras, Campo, Card, Chip, Detalhe, Estado, Gaveta, Info, Kpi, Multi } from "../components/ui";
+import { DaraSeriesSummary, DaraSnapshot, requestDaraAction, summarizeChartSeries, useRegisterDaraSnapshot } from "../daraContext";
 import { data, dataHora, fimMesAnterior, hojeISO, inicioMesISO, inicioMesesAtras, int, num, pct } from "../fmt";
 import { useApi } from "../hooks";
 import { AbaBmh, AbaFilaLeitos, AbaRegistros, AbaVisao, FiltrosLeitos, faixaOcupacao } from "./LeitosAbas";
@@ -56,6 +57,19 @@ export default function Leitos() {
           {" · "}{ativos ? `${ativos} filtro(s) aplicado(s)` : "todos os andares"}
         </>}
         acoes={<>
+          <button
+            type="button"
+            className="dara-atalho sem-imprimir"
+            onClick={() =>
+              requestDaraAction({
+                question: "Resuma os indicadores atuais de Gestão de Leitos, destacando taxa de ocupação, impedimentos e pontos de atenção.",
+                mode: "resumo",
+                openDrawer: true,
+              })
+            }
+          >
+            Resumo Dara
+          </button>
           <button onClick={() => window.print()}>Imprimir / PDF</button>
           {ativos > 0 && <button onClick={() => { setAndar(""); setSetor([]); }}>Limpar filtros</button>}
           <button className={verFiltros ? "ativo" : ""} onClick={() => setVerFiltros(!verFiltros)}>Filtros {ativos ? `(${ativos})` : ""}</button>
@@ -122,6 +136,83 @@ function AbaMapa({ tipo, dataCenso, predio, andar, setor }: { tipo: "hospitalar"
   }, [vis]);
   const faixa = faixaOcupacao(ind?.taxa_ocupacao);
   const alternar = (s: string) => setStatus(status.includes(s) ? status.filter((x) => x !== s) : [...status, s]);
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    if (!ind) return null;
+    const seriesSummary: DaraSeriesSummary[] = [];
+    const statusLista = objParaLista(contagem).map((x) => ({
+      status: ROTULO_STATUS[x.nome] ?? x.nome,
+      quantidade: x.valor,
+    }));
+    if (statusLista.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Distribuição de leitos por status", "barras", statusLista, "status", [
+          { key: "quantidade", name: emerg ? "Macas" : "Leitos" },
+        ]),
+      );
+    }
+    if (emerg && mapa.dados?.situacoes) {
+      const sit = objParaLista(mapa.dados.situacoes);
+      if (sit.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Situação dos pacientes na emergência", "barras", sit, "nome", [
+            { key: "valor", name: "Pacientes" },
+          ]),
+        );
+      }
+    } else if (!emerg && mapa.dados?.impedimentos) {
+      const imp = objParaLista(mapa.dados.impedimentos);
+      if (imp.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Impedimentos por motivo", "barras", imp, "nome", [
+            { key: "valor", name: "Leitos impedidos" },
+          ]),
+        );
+      }
+    }
+    if (Array.isArray(mapa.dados?.por_setor) && mapa.dados.por_setor.length > 0) {
+      const setoresAgg = mapa.dados.por_setor.map((s: any) => ({
+        setor: `${s.enfermaria} · ${s.setor}`,
+        ocupados: s.OCUPADO ?? 0,
+        livres: s.LIVRE ?? 0,
+        impedidos: s.IMPEDIDO ?? 0,
+      }));
+      seriesSummary.push(
+        summarizeChartSeries("Ocupação por enfermaria", "tabela_agregada", setoresAgg, "setor", [
+          { key: "ocupados", name: "Ocupados" },
+          { key: "livres", name: "Livres" },
+          { key: "impedidos", name: "Impedidos" },
+        ]),
+      );
+    }
+    const filters: Record<string, string | number | boolean | string[]> = { tipo };
+    if (dataCenso) filters.data_censo = dataCenso;
+    if (!emerg && predio !== undefined) filters.predio = predio;
+    if (!emerg && andar !== undefined) filters.andar = andar;
+    if (!emerg && setor.length > 0) filters.setor = setor;
+    if (status.length > 0) filters.status = status;
+    return {
+      route: "/leitos",
+      screenTitle: emerg ? "Gestão de Leitos — Emergência" : "Gestão de Leitos — Mapa de leitos",
+      tab: emerg ? "emergencia" : "mapa",
+      filters,
+      kpis: [
+        { label: emerg ? "Macas instaladas" : "Leitos instalados", value: ind.instalados ?? null },
+        { label: "Operacionais", value: ind.operacionais ?? null },
+        { label: "Ocupados", value: ind.ocupados ?? null, status: "info" },
+        { label: "Livres", value: ind.livres ?? null, status: "ok" },
+        { label: "Impedidos", value: ind.impedidos ?? null, status: ind.impedidos > 0 ? "perigo" : "ok" },
+        { label: "Reservados", value: ind.reservados ?? null, status: "alerta" },
+        { label: "Taxa de ocupação", value: ind.taxa_ocupacao ?? null, unit: "%", status: faixa.tom },
+        { label: "Internados há mais de 30 dias", value: ind.acima_30_dias ?? null, status: ind.acima_30_dias > 0 ? "alerta" : "ok" },
+        { label: "Média de dias internados", value: ind.media_dias_internados ?? null, unit: "dias" },
+      ],
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [ind, contagem, emerg, mapa.dados, dataCenso, predio, andar, setor, status, tipo, faixa.tom]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
 
   return (
     <Estado carregando={mapa.carregando} erro={mapa.erro} vazio={mapa.dados && !mapa.dados.referencia}>

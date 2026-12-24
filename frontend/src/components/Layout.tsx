@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { ROTULO_PERFIL, podeImportar } from "../api";
 import { useAuth } from "../auth";
+import DaraAgent from "./DaraAgent";
 import Marca from "./Marca";
 
 const ICONES: Record<string, string> = {
@@ -95,6 +96,7 @@ export default function Layout() {
       <main className="conteudo">
         <Outlet />
       </main>
+      <DaraAgent />
     </div>
   );
 }

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api, podeSapc } from "../api";
 import { useAuth } from "../auth";
 import { Cabecalho } from "../components/Layout";
 import { ChecksSapc, FichaSapc, GRUPOS_SAPC, ROTULO_ESTADO, TOM_ESTADO } from "../components/Sapc";
 import { Abas, Barras, Card, Chip, Estado, Kpi, Multi, Paginador, Th, abreviaEsp, baixarCsv } from "../components/ui";
+import { DaraSeriesSummary, DaraSnapshot, requestDaraAction, summarizeChartSeries, useRegisterDaraSnapshot } from "../daraContext";
 import { data, hojeISO, int, pct } from "../fmt";
 import { useApi } from "../hooks";
 
@@ -23,7 +24,25 @@ export default function Sapc() {
 
   return (
     <>
-      <Cabecalho titulo="SAPC" sub="Serviço de Acompanhamento de Pacientes Cirúrgicos: prontidão dos pacientes em fila (risco cirúrgico, exames e consultas pré-operatórias)." />
+      <Cabecalho
+        titulo="SAPC"
+        sub="Serviço de Acompanhamento de Pacientes Cirúrgicos: prontidão dos pacientes em fila (risco cirúrgico, exames e consultas pré-operatórias)."
+        acoes={
+          <button
+            type="button"
+            className="dara-atalho sem-imprimir"
+            onClick={() =>
+              requestDaraAction({
+                question: "Faça um diagnóstico da prontidão cirúrgica no SAPC, destacando gargalos em pendências, exames pendentes e itens vencidos.",
+                mode: "diagnostico",
+                openDrawer: true,
+              })
+            }
+          >
+            Diagnóstico Dara
+          </button>
+        }
+      />
       <Abas<Aba> abas={abas} ativa={aba} onChange={setAba} />
       {aba !== "catalogo" && (
         <div className="filtros-linha">
@@ -45,6 +64,56 @@ export default function Sapc() {
 function Visao({ especialidade, versao, irPara }: { especialidade: string[]; versao: number; irPara: (a: Aba) => void }) {
   const r = useApi<any>("/sapc/resumo", { especialidade, v: versao });
   const d = r.dados;
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    if (!d) return null;
+    const seriesSummary: DaraSeriesSummary[] = [];
+    if (Array.isArray(d.pendencias) && d.pendencias.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Pendências por item", "barras", d.pendencias, "rotulo", [
+          { key: "pacientes", name: "Pacientes pendentes" },
+        ]),
+      );
+    }
+    if (Array.isArray(d.exames_pendentes) && d.exames_pendentes.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Exames pendentes por tipo", "barras", d.exames_pendentes, "exame", [
+          { key: "pacientes", name: "Pacientes" },
+        ]),
+      );
+    }
+    if (Array.isArray(d.especialidades) && d.especialidades.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Prontidão por especialidade", "tabela_agregada", d.especialidades, "especialidade", [
+          { key: "prontos", name: "Prontos" },
+          { key: "em_preparo", name: "Em preparo" },
+          { key: "sem_inicio", name: "Sem início" },
+        ]),
+      );
+    }
+    const filters: Record<string, string | number | boolean | string[]> = {};
+    if (especialidade.length > 0) filters.especialidade = especialidade;
+    return {
+      route: "/sapc",
+      screenTitle: "SAPC — Prontidão Cirúrgica",
+      tab: "visao",
+      filters,
+      kpis: [
+        { label: "Pacientes em fila", value: d.em_fila ?? null },
+        { label: "Prontos para operar", value: d.prontos ?? null, status: "ok" },
+        { label: "Percentual prontos", value: d.pct_prontos ?? null, unit: "%" },
+        { label: "Em preparo", value: d.em_preparo ?? null, status: "alerta" },
+        { label: "Sem início", value: d.sem_inicio ?? null },
+        { label: "Itens vencidos", value: d.itens_vencidos ?? null, status: d.itens_vencidos > 0 ? "perigo" : "ok" },
+        { label: "Itens vencendo", value: d.itens_vencendo ?? null, status: d.itens_vencendo > 0 ? "alerta" : "ok" },
+        { label: "Mediana até ficar pronto", value: d.mediana_dias_ate_pronto ?? null, unit: "dias" },
+      ],
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [d, especialidade]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
   return (
     <Estado carregando={r.carregando && !d} erro={r.erro}>
       {d && (

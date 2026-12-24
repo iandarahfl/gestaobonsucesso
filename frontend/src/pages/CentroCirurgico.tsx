@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api } from "../api";
 import { GraficoBarras, objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
 import { Abas, BarraDividida, Barras, Campo, Card, Chip, Estado, Kpi, Multi, Paginador, Sparkline, Th, abreviaEsp, baixarCsv } from "../components/ui";
+import { DaraSeriesSummary, DaraSnapshot, requestDaraAction, summarizeChartSeries, useRegisterDaraSnapshot } from "../daraContext";
 import { data, dataHora, fimMesAnterior, hojeISO, horas, inicioMesISO, inicioMesesAtras, int, pct } from "../fmt";
 import { useApi } from "../hooks";
 import { AbaExecutiva, AbaIndicadores, AbaRealizadas, AbaSalas, AbaSuspensas } from "./CentroAbas";
@@ -44,11 +45,87 @@ export default function CentroCirurgico() {
   const variacaoPP = r && r.taxa_suspensao !== null && r.taxa_suspensao_anterior !== null && r.taxa_suspensao_anterior !== undefined
     ? Math.round((r.taxa_suspensao - r.taxa_suspensao_anterior) * 10) / 10 : null;
 
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    if (aba !== "producao" || !r) return null;
+    const filters: Record<string, string | number | boolean | string[]> = { inicio: f.inicio, fim: f.fim };
+    if (f.especialidade.length > 0) filters.especialidade = f.especialidade;
+    if (f.sala.length > 0) filters.sala = f.sala;
+    if (f.status.length > 0) filters.status = f.status;
+    if (f.tipo.length > 0) filters.tipo = f.tipo;
+    if (f.complexidade.length > 0) filters.complexidade = f.complexidade;
+
+    const seriesSummary: DaraSeriesSummary[] = [];
+    if (Array.isArray(r.por_dia) && r.por_dia.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Produção cirúrgica por dia", "barras", r.por_dia, "data", [
+          { key: "realizadas", name: "Realizadas" },
+          { key: "suspensas", name: "Suspensas" },
+        ]),
+      );
+    }
+    if (Array.isArray(r.por_especialidade) && r.por_especialidade.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Produção por especialidade", "barras", r.por_especialidade, "especialidade", [
+          { key: "realizadas", name: "Realizadas" },
+        ]),
+      );
+    }
+    const complexidadeLista = objParaLista(r.por_complexidade);
+    if (complexidadeLista.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Distribuição por complexidade", "barras", complexidadeLista, "nome", [
+          { key: "valor", name: "Realizadas" },
+        ]),
+      );
+    }
+    return {
+      route: "/centro-cirurgico",
+      screenTitle: "Centro Cirúrgico — Produção",
+      tab: "producao",
+      filters,
+      kpis: [
+        { label: "Cirurgias realizadas", value: r.realizadas ?? null, variation: r.realizadas_variacao ?? null, status: "ok" },
+        { label: "Eletivas realizadas", value: r.eletivas_realizadas ?? null },
+        { label: "Emergências realizadas", value: r.emergencias ?? null },
+        { label: "Cirurgias programadas", value: r.programadas ?? null, variation: r.programadas_variacao ?? null },
+        { label: "Cirurgias suspensas", value: r.suspensas ?? null, variation: r.suspensas_variacao ?? null, status: r.suspensas > 0 ? "perigo" : "ok" },
+        {
+          label: "Taxa de suspensão",
+          value: r.taxa_suspensao ?? null,
+          unit: "%",
+          variation: variacaoPP !== null ? `${variacaoPP} p.p.` : null,
+          status: r.taxa_suspensao != null && r.taxa_suspensao > 15 ? "perigo" : "alerta",
+        },
+        { label: "Tempo de sala utilizado", value: r.minutos_utilizados ?? null, unit: "min", variation: r.minutos_utilizados_variacao ?? null },
+        { label: "Duração média por cirurgia", value: r.duracao_media_min ?? null, unit: "min" },
+        { label: "Taxa de utilização", value: r.taxa_utilizacao ?? null, unit: "%" },
+        { label: "Cirurgias atrasadas (pendentes de registro)", value: r.pendentes_registro ?? 0, status: r.pendentes_registro > 0 ? "alerta" : "ok" },
+      ],
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [aba, r, f.inicio, f.fim, f.especialidade, f.sala, f.status, f.tipo, f.complexidade, variacaoPP]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
+
   return (
     <>
       <Cabecalho titulo="Centro Cirúrgico"
         sub={<>{atualizado ? <>Atualizado em {dataHora(atualizado)} · </> : <>Relatório de salas ainda não importado · </>}Período de {data(f.inicio)} a {data(f.fim)} · {ativos ? `${ativos} filtro(s) aplicado(s)` : "todos os filtros"}</>}
         acoes={<>
+          <button
+            type="button"
+            className="dara-atalho sem-imprimir"
+            onClick={() =>
+              requestDaraAction({
+                question: "Faça um resumo dos indicadores atuais do Centro Cirúrgico, destacando produção, suspensões, uso de salas e alertas.",
+                mode: "resumo",
+                openDrawer: true,
+              })
+            }
+          >
+            Resumo Dara
+          </button>
           <button onClick={() => window.print()}>Imprimir / PDF</button>
           {ativos > 0 && <button onClick={() => setF({ ...f, especialidade: [], sala: [], status: [], tipo: [], complexidade: [], busca: "" })}>Limpar filtros</button>}
           {!semFiltros && <button className={verFiltros ? "ativo" : ""} onClick={() => setVerFiltros(!verFiltros)}>Filtros {ativos ? `(${ativos})` : ""}</button>}
@@ -124,6 +201,7 @@ export default function CentroCirurgico() {
               <Card titulo="Produção cirúrgica" subtitulo="Realizadas e suspensas por dia" className="largura-total" ampliavel
                 info="Cirurgias realizadas e suspensas em cada dia do período.">
                 {(g) => <GraficoBarras altura={g ? 460 : 280} dados={r.por_dia} x="data" rotuloX={(v) => data(v).slice(0, 5)} rotulos={r.por_dia.length <= 31 || g}
+                  daraTitulo="Produção cirúrgica por dia (realizadas e suspensas)"
                   series={[{ chave: "realizadas", nome: "Realizadas" }, { chave: "suspensas", nome: "Suspensas", cor: "#B0453A" }]} />}
               </Card>
               <Card titulo="Produção por especialidade" subtitulo="Realizadas e participação · clique para filtrar" ampliavel

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api } from "../api";
 import { GraficoBarras, GraficoLinha } from "../components/graficos";
 import { BarraDividida, Barras, Card, Chip, Estado, Info, Kpi, Paginador, Sparkline, Th, baixarCsv } from "../components/ui";
+import { DaraKpiItem, DaraSeriesSummary, DaraSnapshot, summarizeChartSeries, useRegisterDaraSnapshot } from "../daraContext";
 import { data, dataHora, int, num, pct } from "../fmt";
 import { useApi } from "../hooks";
 
@@ -53,6 +54,78 @@ export function AbaVisao({ f, irPara }: { f: FiltrosLeitos; irPara: (aba: any, l
   const faixa = faixaOcupacao(a?.taxa_ocupacao);
   const media = (k: string) => (d?.medias?.[k] !== null && d?.medias?.[k] !== undefined ? `média de ${num(d.medias[k], 1)} no período` : "sem censo no período");
   const espItens = d?.por_especialidade?.[porEsp] ?? [];
+  const metricaNome = METRICAS.find(([k]) => k === metrica)?.[1] ?? metrica;
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    if (!d) return null;
+    const kpis: DaraKpiItem[] = [];
+    if (a) {
+      kpis.push(
+        { label: "Taxa de ocupação (atual)", value: a.taxa_ocupacao ?? null, unit: "%", status: faixa.tom },
+        { label: "Leitos instalados", value: a.instalados ?? null },
+        { label: "Leitos operacionais", value: a.operacionais ?? null },
+        { label: "Leitos ocupados", value: a.ocupados ?? null, status: "info" },
+        { label: "Leitos livres", value: a.livres ?? null, status: "ok" },
+        { label: "Leitos impedidos", value: a.impedidos ?? null, status: a.impedidos > 0 ? "perigo" : "ok" },
+        { label: "Leitos reservados", value: a.reservados ?? null, status: "alerta" },
+        { label: "Pacientes em leitos virtuais", value: a.virtuais_ocupados ?? null },
+      );
+    }
+    kpis.push(
+      { label: "Taxa de ocupação média do período", value: d.taxa_ocupacao ?? null, unit: "%" },
+      { label: "Entradas (internações)", value: d.entradas ?? null, variation: d.variacoes?.entradas ?? null },
+      { label: "Saídas hospitalares", value: d.saidas ?? null, variation: d.variacoes?.saidas ?? null },
+      { label: "Tempo médio de permanência (TMP)", value: d.tmp_dias ?? null, unit: "dias", variation: d.variacoes?.tmp_dias ?? null },
+      { label: "Giro de leitos", value: d.giro ?? null, variation: d.variacoes?.giro ?? null },
+      {
+        label: "Taxa de mortalidade",
+        value: d.taxa_obito ?? null,
+        unit: "%",
+        variation: d.variacoes?.taxa_obito_pp != null ? `${d.variacoes.taxa_obito_pp} p.p.` : null,
+        status: "perigo",
+      },
+      { label: "Óbitos no período", value: d.obitos ?? null },
+    );
+    const seriesSummary: DaraSeriesSummary[] = [];
+    if (Array.isArray(d.pontos) && d.pontos.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries(`Evolução — ${metricaNome}`, "linha", d.pontos, "data", [
+          { key: metrica, name: metricaNome },
+        ]),
+      );
+    }
+    if (Array.isArray(d.fluxo_diario) && d.fluxo_diario.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Entradas e saídas por dia", "barras", d.fluxo_diario, "data", [
+          { key: "entradas", name: "Entradas" },
+          { key: "saidas", name: "Saídas" },
+        ]),
+      );
+    }
+    if (Array.isArray(d.impedimentos) && d.impedimentos.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Impedimentos por motivo", "barras", d.impedimentos, "motivo", [
+          { key: "media", name: "Média diária" },
+          { key: "leito_dia", name: "Leito-dia" },
+        ]),
+      );
+    }
+    const filters: Record<string, string | number | boolean | string[]> = { inicio: f.inicio, fim: f.fim };
+    if (f.predio !== undefined) filters.predio = f.predio;
+    if (f.andar !== undefined) filters.andar = f.andar;
+    if (f.setor.length > 0) filters.setor = f.setor;
+    return {
+      route: "/leitos",
+      screenTitle: "Gestão de Leitos — Visão geral",
+      tab: "visao",
+      filters,
+      kpis,
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [d, a, faixa.tom, metrica, metricaNome, f.inicio, f.fim, f.predio, f.andar, f.setor]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
   return (
     <Estado carregando={v.carregando} erro={v.erro} vazio={d && !a && !d.saidas && !d.entradas}>
       {d && (
@@ -113,15 +186,17 @@ export function AbaVisao({ f, irPara }: { f: FiltrosLeitos; irPara: (aba: any, l
               acoes={<select value={metrica} onChange={(e) => setMetrica(e.target.value)}>{METRICAS.map(([k, r]) => <option key={k} value={k}>{r}</option>)}</select>}>
               {(g) => d.pontos.length ? (
                 <GraficoLinha altura={g ? 440 : 260} dados={d.pontos} x="data" rotuloX={(x) => data(x).slice(0, 5)} rotulos={d.pontos.length <= 31}
+                  daraTitulo={`Evolução de leitos — ${metricaNome}`}
                   dominioY={metrica === "taxa_ocupacao" ? [(m: number) => Math.max(0, Math.floor((Math.min(m, 80) - 5) / 5) * 5), (m: number) => Math.min(100, Math.ceil((Math.max(m, 85) + 3) / 5) * 5)] : ["auto", "auto"]}
                   faixaY={metrica === "taxa_ocupacao" ? { de: 80, ate: 85, rotulo: "Meta 80–85%" } : undefined}
-                  series={[{ chave: metrica, nome: METRICAS.find(([k]) => k === metrica)![1] }]} />
+                  series={[{ chave: metrica, nome: metricaNome }]} />
               ) : <p className="muted">Sem censos diários no período.</p>}
             </Card>
             {d.fluxo_diario.length > 0 && (
               <Card titulo="Entradas e saídas por dia" subtitulo="Internações e saídas hospitalares do e-SUS" ampliavel
                 info="Internações iniciadas e saídas (altas, óbitos, transferências e outras) em cada dia do período.">
                 {(g) => <GraficoBarras altura={g ? 440 : 260} dados={d.fluxo_diario} x="data" rotuloX={(x) => data(x).slice(0, 5)} rotulos={g}
+                  daraTitulo="Entradas e saídas de leitos por dia"
                   series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#C79A4B" }]} />}
               </Card>
             )}
@@ -210,6 +285,40 @@ export function AbaBmh({ f }: { f: FiltrosLeitos }) {
   const col = (c: string) => (d?.mensal ? `${c.slice(5)}/${c.slice(2, 4)}` : `${c.slice(8)}/${c.slice(5, 7)}`);
   const fmtValor = (i: any) => i.valor === null || i.valor === undefined ? "—"
     : i.unidade === "%" ? pct(i.valor, 2) : i.unidade === "dias" ? `${num(i.valor, 2)} dias` : num(i.valor, Number.isInteger(i.valor) ? 0 : 2);
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    if (!d) return null;
+    const filters: Record<string, string | number | boolean | string[]> = { inicio: f.inicio, fim: f.fim };
+    if (f.predio !== undefined) filters.predio = f.predio;
+    if (f.andar !== undefined) filters.andar = f.andar;
+    if (f.setor.length > 0) filters.setor = f.setor;
+    const kpis: DaraKpiItem[] = [
+      { label: "Dias com censo no período", value: `${d.dias_com_censo} / ${d.dias_periodo}` },
+      ...(d.indicadores ?? []).map((i: any) => ({
+        label: String(i.indicador),
+        value: i.valor ?? null,
+        unit: i.unidade || undefined,
+      })),
+    ];
+    const linhasTotais = (d.linhas ?? []).map((l: any) => ({
+      linha: ROTULO_BMH[l.chave]?.[0] ?? l.chave,
+      total: l.total,
+    }));
+    const seriesSummary: DaraSeriesSummary[] = linhasTotais.length > 0
+      ? [summarizeChartSeries("Quadro BMH — Totais do período", "tabela_agregada", linhasTotais, "linha", [{ key: "total", name: "Total" }])]
+      : [];
+    return {
+      route: "/leitos",
+      screenTitle: "Gestão de Leitos — Indicadores (BMH)",
+      tab: "indicadores",
+      filters,
+      kpis,
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [d, f.inicio, f.fim, f.predio, f.andar, f.setor]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
   return (
     <Estado carregando={b.carregando} erro={b.erro}>
       {d && (
@@ -262,6 +371,42 @@ export function AbaBmh({ f }: { f: FiltrosLeitos }) {
 export function AbaFilaLeitos({ f }: { f: FiltrosLeitos }) {
   const r = useApi<any>("/leitos/fila", { inicio: f.inicio, fim: f.fim });
   const d = r.dados;
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    if (!d) return null;
+    const seriesSummary: DaraSeriesSummary[] = [];
+    if (Array.isArray(d.por_ano) && d.por_ano.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Internações vindas da fila por ano de entrada", "barras", d.por_ano, "ano", [
+          { key: "valor", name: "Internações" },
+        ]),
+      );
+    }
+    if (Array.isArray(d.procedimentos) && d.procedimentos.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Procedimentos da fila internados", "barras", d.procedimentos, "procedimento", [
+          { key: "valor", name: "Internações" },
+        ]),
+      );
+    }
+    return {
+      route: "/leitos",
+      screenTitle: "Gestão de Leitos — Fila Cirúrgica",
+      tab: "fila",
+      filters: { inicio: f.inicio, fim: f.fim },
+      kpis: [
+        { label: "Internações no período", value: d.internacoes ?? null },
+        { label: "Vindas da fila cirúrgica", value: d.com_vinculo ?? null },
+        { label: "Percentual vindas da fila", value: d.percentual ?? null, unit: "%" },
+        { label: "Mediana de espera na fila", value: d.mediana_espera_dias ?? null, unit: "dias" },
+        { label: "Esperaram mais de 1 ano", value: d.acima_1_ano ?? null, status: d.acima_1_ano > 0 ? "alerta" : "ok" },
+      ],
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [d, f.inicio, f.fim]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
   return (
     <Estado carregando={r.carregando} erro={r.erro}>
       {d && (

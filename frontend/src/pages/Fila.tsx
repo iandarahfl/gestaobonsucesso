@@ -1,10 +1,11 @@
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { api, podeObservar, podeSapc } from "../api";
 import { ChecksSapc, FichaSapc } from "../components/Sapc";
 import { useAuth } from "../auth";
 import { GraficoBarras, GraficoLinha, GraficoRosca, objParaLista } from "../components/graficos";
 import { Cabecalho } from "../components/Layout";
 import { Abas, BarraDividida, Barras, Campo, Card, Chip, Detalhe, Estado, FaixasEspera, Gaveta, Kpi, Multi, Paginador, Sparkline, Th, abreviaEsp, baixarCsv } from "../components/ui";
+import { DaraFilterValue, DaraSeriesSummary, DaraSnapshot, requestDaraAction, summarizeChartSeries, useRegisterDaraSnapshot } from "../daraContext";
 import { data, dataHora, hojeISO, inicioMesesAtras, int, mes, pct } from "../fmt";
 import { useApi } from "../hooks";
 
@@ -80,6 +81,165 @@ export default function Fila() {
   const r = resumo.dados;
   const o = opcoes.dados ?? {};
 
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    const safeFilters: Record<string, DaraFilterValue> = { recorte: f.recorte };
+    if (f.especialidade.length > 0) safeFilters.especialidade = f.especialidade;
+    if (f.procedimento.length > 0) safeFilters.procedimento = f.procedimento;
+    if (f.situacao.length > 0) safeFilters.situacao = f.situacao;
+    if (f.prioridade.length > 0) safeFilters.prioridade = f.prioridade;
+    if (f.complexidade.length > 0) safeFilters.complexidade = f.complexidade;
+    if (f.sexo.length > 0) safeFilters.sexo = f.sexo;
+    if (f.ano_entrada.length > 0) safeFilters.ano_entrada = f.ano_entrada;
+    if (f.judicializada) safeFilters.judicializada = f.judicializada;
+    if (f.cid) safeFilters.cid = f.cid;
+
+    if (aba === "geral" && r) {
+      const seriesSummary: DaraSeriesSummary[] = [];
+      const evol = (r.evolucao ?? []).slice(-meses);
+      if (evol.length > 0) {
+        seriesSummary.push(summarizeChartSeries("Evolução da fila", "linha", evol, "mes", [{ key: "total", name: "Em fila" }]));
+      }
+      const flx = (r.fluxo ?? []).slice(-meses);
+      if (flx.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Fluxo da fila (entradas e saídas)", "barras", flx, "mes", [
+            { key: "entradas", name: "Entradas" },
+            { key: "saidas", name: "Saídas" },
+          ]),
+        );
+      }
+      if (Array.isArray(r.por_especialidade) && r.por_especialidade.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Especialidades com maior fila", "barras", r.por_especialidade, "especialidade", [
+            { key: "total", name: "Pacientes" },
+          ]),
+        );
+      }
+      if (Array.isArray(r.faixas_espera) && r.faixas_espera.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Distribuição do tempo de espera", "faixas", r.faixas_espera, "rotulo", [
+            { key: "total", name: "Pacientes" },
+          ]),
+        );
+      }
+      const prioLista = objParaLista(r.prioridade);
+      if (prioLista.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Prioridade de risco", "rosca", prioLista, "nome", [{ key: "valor", name: "Pacientes" }]),
+        );
+      }
+      return {
+        route: "/fila",
+        screenTitle: "Fila Cirúrgica — Visão geral",
+        tab: "geral",
+        filters: safeFilters,
+        kpis: [
+          { label: "Pacientes em fila", value: r.total ?? null },
+          { label: "Aguardando cirurgia", value: r.aguardando_cirurgia ?? null },
+          { label: "Aguardando melhora clínica", value: r.aguardando_melhora ?? null },
+          { label: `Entradas até ${r.entradas_antigas?.ate_ano ?? "antigas"}`, value: r.entradas_antigas?.total ?? null, status: "alerta" },
+          { label: "Pacientes até 18 anos", value: r.ate_18_anos ?? null },
+          { label: "Mediana de espera", value: r.mediana_espera_dias ?? null, unit: "dias" },
+          { label: "Judicializados", value: r.judicializados ?? null, status: r.judicializados > 0 ? "alerta" : "ok" },
+          { label: "Especialidades com fila", value: r.especialidades ?? null },
+        ],
+        seriesSummary,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    if (aba === "especialidades" && r) {
+      const seriesSummary: DaraSeriesSummary[] = [];
+      if (Array.isArray(r.por_especialidade) && r.por_especialidade.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Fila por especialidade", "barras", r.por_especialidade, "especialidade", [
+            { key: "total", name: "Pacientes" },
+            { key: "mediana_dias", name: "Mediana (dias)" },
+          ]),
+        );
+      }
+      if (Array.isArray(r.procedimentos) && r.procedimentos.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Procedimentos mais demandados", "barras", r.procedimentos, "procedimento", [
+            { key: "total", name: "Pacientes" },
+          ]),
+        );
+      }
+      if (Array.isArray(r.tempo_ate_cirurgia) && r.tempo_ate_cirurgia.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Tempo médio até a cirurgia por especialidade", "barras", r.tempo_ate_cirurgia, "especialidade", [
+            { key: "media_dias", name: "Média (dias)" },
+            { key: "operados", name: "Operados" },
+          ]),
+        );
+      }
+      return {
+        route: "/fila",
+        screenTitle: "Fila Cirúrgica — Especialidades e procedimentos",
+        tab: "especialidades",
+        filters: safeFilters,
+        kpis: [
+          { label: "Pacientes em fila", value: r.total ?? null },
+          { label: "Especialidades com fila", value: r.especialidades ?? null },
+          { label: "Mediana de espera", value: r.mediana_espera_dias ?? null, unit: "dias" },
+        ],
+        seriesSummary,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    if (aba === "saidas" && saidas.dados) {
+      const sd = saidas.dados;
+      const seriesSummary: DaraSeriesSummary[] = [];
+      if (Array.isArray(sd.por_mes) && sd.por_mes.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Evolução das saídas da fila", "barras", sd.por_mes, "mes", [
+            { key: "cirurgias", name: "Cirurgias realizadas" },
+            { key: "outros", name: "Outros encerramentos" },
+          ]),
+        );
+      }
+      const motivos = objParaLista(sd.por_motivo);
+      if (motivos.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Motivos de saída da fila", "barras", motivos, "nome", [
+            { key: "valor", name: "Encerramentos" },
+          ]),
+        );
+      }
+      if (Array.isArray(sd.por_especialidade) && sd.por_especialidade.length > 0) {
+        seriesSummary.push(
+          summarizeChartSeries("Saídas por especialidade", "barras", sd.por_especialidade, "especialidade", [
+            { key: "saidas", name: "Saídas" },
+            { key: "cirurgias", name: "Cirurgias" },
+          ]),
+        );
+      }
+      return {
+        route: "/fila",
+        screenTitle: "Fila Cirúrgica — Saídas",
+        tab: "saidas",
+        filters: { ...safeFilters, inicio: saidaIni, fim: saidaFim },
+        kpis: [
+          { label: "Saídas no período", value: sd.total ?? null },
+          { label: "Cirurgias realizadas", value: sd.cirurgias_realizadas ?? null, status: "ok" },
+          { label: "Outros encerramentos", value: sd.outros_encerramentos ?? null, status: "alerta" },
+          { label: "Tempo médio até a cirurgia", value: sd.tempo_medio_ate_cirurgia_dias ?? null, unit: "dias" },
+          { label: "Tempo mediano até a cirurgia", value: sd.tempo_mediano_ate_cirurgia_dias ?? null, unit: "dias" },
+        ],
+        seriesSummary,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    return null;
+  }, [
+    aba, r, saidas.dados, meses, saidaIni, saidaFim,
+    f.recorte, f.especialidade, f.procedimento, f.situacao, f.prioridade, f.complexidade, f.sexo, f.ano_entrada, f.judicializada, f.cid,
+  ]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
+
   async function exportar() {
     const lote = { ...params, por_pagina: 10000, ordenar: ordem.campo, desc: ordem.desc };
     const d = await api<any>("/fila/pacientes", { params: { ...lote, pagina: 1 } });
@@ -111,6 +271,19 @@ export default function Fila() {
         sub={<>{atualizado ? <>Atualizado em {dataHora(atualizado)} · </> : null}Recorte em {data(f.recorte)} · {ativos ? `${ativos} filtro(s) aplicado(s)` : "todos os filtros"}</>}
         acoes={
           <>
+            <button
+              type="button"
+              className="dara-atalho sem-imprimir"
+              onClick={() =>
+                requestDaraAction({
+                  question: "Resuma a situação atual da Fila Cirúrgica, destacando volume, tempo de espera, especialidades críticas e fluxo.",
+                  mode: "resumo",
+                  openDrawer: true,
+                })
+              }
+            >
+              Resumo Dara
+            </button>
             <button onClick={() => window.print()}>Imprimir / PDF</button>
             {ativos > 0 && <button onClick={() => setF({ ...FILTROS_VAZIOS, recorte: f.recorte })}>Limpar filtros</button>}
             <button className={verFiltros ? "ativo" : ""} onClick={() => setVerFiltros(!verFiltros)}>Filtros {ativos ? `(${ativos})` : ""}</button>
@@ -174,11 +347,11 @@ export default function Fila() {
                 <Card titulo="Evolução da fila" subtitulo="Pacientes em fila no fim de cada mês · * mês em andamento" ampliavel
                   info="Estimativa histórica: conta quem já tinha entrado e ainda não tinha saído no último dia de cada mês. Encerramentos sem data de saída ficam de fora."
                   acoes={<select value={meses} onChange={(e) => setMeses(Number(e.target.value))} aria-label="Período"><option value={6}>6 meses</option><option value={12}>12 meses</option></select>}>
-                  {(g) => <GraficoLinha altura={g ? 460 : 260} dados={r.evolucao.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo series={[{ chave: "total", nome: "Em fila" }]} />}
+                  {(g) => <GraficoLinha altura={g ? 460 : 260} dados={r.evolucao.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo daraTitulo="Evolução da fila cirúrgica" series={[{ chave: "total", nome: "Em fila" }]} />}
                 </Card>
                 <Card titulo="Fluxo da fila" subtitulo="Entradas e saídas (encerramentos) por mês · * mês em andamento" ampliavel
                   info="Entradas: solicitações pela data de entrada. Saídas: encerramentos (cirurgia realizada, óbito, sem indicação etc.) pela data da mudança de status.">
-                  {(g) => <GraficoBarras altura={g ? 460 : 260} dados={r.fluxo.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#C79A4B" }]} />}
+                  {(g) => <GraficoBarras altura={g ? 460 : 260} dados={r.fluxo.slice(-meses)} x="mes" rotuloX={mes} rotulos parcialUltimo daraTitulo="Fluxo da fila (entradas e saídas por mês)" series={[{ chave: "entradas", nome: "Entradas" }, { chave: "saidas", nome: "Saídas", cor: "#C79A4B" }]} />}
                 </Card>
                 <Card titulo="Especialidades com maior fila" subtitulo="Pacientes e participação na fila · clique para filtrar" ampliavel
                   info="Pacientes em fila por especialidade e o percentual de cada uma no total."
@@ -195,7 +368,7 @@ export default function Fila() {
                 </Card>
                 <Card titulo="Prioridade de risco" subtitulo="Classificação informada na regulação" ampliavel className="largura-total"
                   info="Cor de prioridade informada no SMSRio. 'Sem informação' indica que o campo veio vazio.">
-                  {(g) => <GraficoRosca dados={objParaLista(r.prioridade)} altura={g ? 420 : 240} />}
+                  {(g) => <GraficoRosca dados={objParaLista(r.prioridade)} altura={g ? 420 : 240} daraTitulo="Prioridade de risco na fila cirúrgica" />}
                 </Card>
               </div>
             </>
@@ -367,6 +540,7 @@ export default function Fila() {
                     <Card titulo="Evolução das saídas" subtitulo={`Encerramentos por mês${parcial ? " · * mês em andamento" : ""}`} ampliavel
                       info="Saídas da fila por mês da data de saída, separadas entre cirurgias realizadas e outros encerramentos.">
                       {(g) => <GraficoBarras altura={g ? 460 : 280} dados={sd.por_mes} x="mes" rotuloX={mes} empilhado rotulos parcialUltimo={parcial}
+                        daraTitulo="Evolução das saídas da fila cirúrgica"
                         series={[{ chave: "cirurgias", nome: "Cirurgias realizadas" }, { chave: "outros", nome: "Outros encerramentos", cor: "#C79A4B" }]} />}
                     </Card>
                     <Card titulo="Motivos de saída" subtitulo="Quantidade e participação" ampliavel

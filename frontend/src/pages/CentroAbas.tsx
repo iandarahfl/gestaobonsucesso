@@ -1,9 +1,20 @@
 /** Abas analíticas do Centro Cirúrgico: Realizadas, Suspensas, Salas e agenda, Indicadores e Executiva. */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { GraficoBarras, GraficoLinha, objParaLista } from "../components/graficos";
 import { BarraDividida, Barras, Campo, Card, Estado, Kpi, Sparkline } from "../components/ui";
+import { DaraFilterValue, DaraSeriesSummary, DaraSnapshot, summarizeChartSeries, useRegisterDaraSnapshot } from "../daraContext";
 import { data, dataHora, horas, int, mes, pct } from "../fmt";
 import { useApi } from "../hooks";
+
+function filtrosSegurosCentro(f: any): Record<string, DaraFilterValue> {
+  const out: Record<string, DaraFilterValue> = {};
+  if (f?.inicio) out.inicio = f.inicio;
+  if (f?.fim) out.fim = f.fim;
+  for (const k of ["especialidade", "sala", "status", "tipo", "complexidade"] as const) {
+    if (Array.isArray(f?.[k]) && f[k].length > 0) out[k] = f[k];
+  }
+  return out;
+}
 
 const hora = (v?: string | null) => (v ? dataHora(v).slice(11, 16) : "—");
 const minTxt = (v?: number | null) => (v === null || v === undefined ? "—" : `${int(v)} min`);
@@ -14,6 +25,45 @@ const pctDe = (v: number, total: number) => <small className="muted"> ({pct(tota
 export function AbaRealizadas({ f, muda }: { f: any; muda: (k: any, v: any) => void }) {
   const r = useApi<any>("/centro/realizadas", f);
   const [todos, setTodos] = useState(false);
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    const d = r.dados;
+    if (!d) return null;
+    const seriesSummary: DaraSeriesSummary[] = [];
+    if (Array.isArray(d.procedimentos) && d.procedimentos.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Produção por procedimento", "barras", d.procedimentos, "procedimento", [
+          { key: "total", name: "Realizadas" },
+        ]),
+      );
+    }
+    const porteLista = objParaLista(d.por_porte);
+    if (porteLista.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Distribuição por porte", "barras", porteLista, "nome", [
+          { key: "valor", name: "Realizadas" },
+        ]),
+      );
+    }
+    return {
+      route: "/centro-cirurgico",
+      screenTitle: "Centro Cirúrgico — Realizadas",
+      tab: "realizadas",
+      filters: filtrosSegurosCentro(f),
+      kpis: [
+        { label: "Cirurgias realizadas", value: d.realizadas ?? null, status: "ok" },
+        { label: "Eletivas realizadas", value: d.eletivas ?? null },
+        { label: "Emergências realizadas", value: d.emergencias ?? null, status: "alerta" },
+        { label: "Tempo médio em sala", value: d.duracao_media_min ?? null, unit: "min" },
+        { label: "Mediana de espera na fila", value: d.mediana_espera_fila_dias ?? null, unit: "dias" },
+        { label: "Realizadas ligadas à fila", value: d.com_vinculo_fila ?? null },
+      ],
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [r.dados, f]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
   return (
     <Estado carregando={r.carregando} erro={r.erro}>
       {r.dados && (() => {
@@ -102,6 +152,51 @@ export function AbaRealizadas({ f, muda }: { f: any; muda: (k: any, v: any) => v
 export function AbaSuspensas({ f, muda }: { f: any; muda: (k: any, v: any) => void }) {
   const r = useApi<any>("/centro/suspensas", f);
   const [todos, setTodos] = useState(false);
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    const d = r.dados;
+    if (!d) return null;
+    const seriesSummary: DaraSeriesSummary[] = [];
+    if (Array.isArray(d.por_dia) && d.por_dia.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Evolução das suspensões por dia", "barras", d.por_dia, "data", [
+          { key: "suspensas", name: "Suspensas" },
+        ]),
+      );
+    }
+    const motivosLista = objParaLista(d.motivos);
+    if (motivosLista.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Principais motivos de suspensão", "barras", motivosLista, "nome", [
+          { key: "valor", name: "Suspensas" },
+        ]),
+      );
+    }
+    if (Array.isArray(d.taxa_por_especialidade) && d.taxa_por_especialidade.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Taxa de suspensão por especialidade", "barras", d.taxa_por_especialidade, "especialidade", [
+          { key: "taxa", name: "Taxa (%)" },
+        ]),
+      );
+    }
+    return {
+      route: "/centro-cirurgico",
+      screenTitle: "Centro Cirúrgico — Suspensas",
+      tab: "suspensas",
+      filters: filtrosSegurosCentro(f),
+      kpis: [
+        { label: "Cirurgias suspensas", value: d.suspensas ?? null, status: d.suspensas > 0 ? "perigo" : "ok" },
+        { label: "Cirurgias programadas", value: d.programadas ?? null },
+        { label: "Taxa de suspensão", value: d.taxa_suspensao ?? null, unit: "%", status: "perigo" },
+        { label: "Principal motivo de suspensão", value: d.principal_motivo ? `${d.principal_motivo.motivo} (${d.principal_motivo.total})` : null },
+        { label: "Maior taxa por especialidade", value: d.maior_taxa ? `${d.maior_taxa.especialidade} (${d.maior_taxa.taxa}%)` : null, status: "alerta" },
+      ],
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [r.dados, f]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
   return (
     <Estado carregando={r.carregando} erro={r.erro}>
       {r.dados && (() => {
@@ -123,6 +218,7 @@ export function AbaSuspensas({ f, muda }: { f: any; muda: (k: any, v: any) => vo
             <div className="grade-2">
               <Card titulo="Evolução das suspensões" subtitulo="Suspensas por dia" ampliavel info="Quantidade de suspensões em cada dia do período.">
                 {(g) => <GraficoBarras altura={g ? 460 : 260} dados={d.por_dia} x="data" rotuloX={(v) => data(v).slice(0, 5)} rotulos={d.por_dia.length <= 31 || g}
+                  daraTitulo="Evolução das suspensões por dia"
                   series={[{ chave: "suspensas", nome: "Suspensas", cor: "#B0453A" }]} />}
               </Card>
               <Card titulo="Principais motivos" subtitulo="Quantidade e participação" ampliavel info="Justificativa de cancelamento informada no SMSRio.">
@@ -154,6 +250,48 @@ export function AbaSuspensas({ f, muda }: { f: any; muda: (k: any, v: any) => vo
 export function AbaSalas({ f, muda }: { f: any; muda: (k: any, v: any) => void }) {
   const r = useApi<any>("/centro/salas", f);
   const [sala, setSala] = useState("");
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    const d = r.dados;
+    if (!d) return null;
+    const seriesSummary: DaraSeriesSummary[] = [];
+    if (Array.isArray(d.por_dia) && d.por_dia.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Evolução do tempo utilizado (horas por dia)", "barras", d.por_dia, "data", [
+          { key: "horas", name: "Horas utilizadas" },
+        ]),
+        summarizeChartSeries("Produtividade por dia (cirurgias por sala)", "barras", d.por_dia, "data", [
+          { key: "produtividade", name: "Cirurgias por sala" },
+        ]),
+      );
+    }
+    if (Array.isArray(d.por_sala) && d.por_sala.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Tempo utilizado por sala (minutos)", "barras", d.por_sala, "sala", [
+          { key: "minutos", name: "Minutos utilizados" },
+        ]),
+      );
+    }
+    return {
+      route: "/centro-cirurgico",
+      screenTitle: "Centro Cirúrgico — Salas e agenda",
+      tab: "salas",
+      filters: filtrosSegurosCentro(f),
+      kpis: [
+        { label: "Tempo disponibilizado", value: d.minutos_disponiveis ?? null, unit: "min" },
+        { label: "Tempo utilizado", value: d.minutos_utilizados ?? null, unit: "min" },
+        { label: "Taxa de utilização", value: d.taxa_utilizacao ?? null, unit: "%" },
+        { label: "Atraso médio da 1ª eletiva", value: d.atraso_medio_min ?? null, unit: "min", status: "alerta" },
+        { label: "Intervalo médio (giro de sala)", value: d.intervalo_medio_min ?? null, unit: "min" },
+        { label: "Produtividade (cirurgias/sala-dia)", value: d.produtividade ?? null },
+        { label: "Sessões registradas", value: d.sessoes ?? null },
+      ],
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [r.dados, f]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
   return (
     <Estado carregando={r.carregando} erro={r.erro}>
       {r.dados && (() => {
@@ -183,11 +321,13 @@ export function AbaSalas({ f, muda }: { f: any; muda: (k: any, v: any) => void }
               <Card titulo="Evolução do tempo utilizado" subtitulo="Horas de sala por dia" ampliavel
                 info="Soma das horas utilizadas (com preparo) em todas as salas, por dia. Vira percentual de utilização quando a grade for cadastrada.">
                 {(g) => <GraficoBarras altura={g ? 460 : 260} dados={d.por_dia} x="data" rotuloX={(v) => data(v).slice(0, 5)} rotulos={d.por_dia.length <= 31 || g}
+                  daraTitulo="Evolução do tempo utilizado (horas por dia)"
                   series={[{ chave: "horas", nome: "Horas utilizadas", cor: "#4F6F8F" }]} />}
               </Card>
               <Card titulo="Produtividade por dia" subtitulo="Cirurgias por sala ativa · referência 3" ampliavel
                 info="Cirurgias realizadas divididas pelo número de salas com atividade no dia.">
                 {(g) => <GraficoBarras altura={g ? 460 : 260} dados={d.por_dia} x="data" rotuloX={(v) => data(v).slice(0, 5)} rotulos={d.por_dia.length <= 31 || g}
+                  daraTitulo="Produtividade por dia (cirurgias por sala)"
                   series={[{ chave: "produtividade", nome: "Cirurgias por sala" }]} />}
               </Card>
               <Card titulo="Composição do tempo utilizado" subtitulo="Preparo estimado, intervalos não contam" ampliavel
@@ -283,6 +423,50 @@ function Delta({ atual, anterior, pp, inverter }: { atual?: number | null; anter
 
 export function AbaIndicadores() {
   const { ref, setRef, r } = useMes();
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    const d = r.dados;
+    if (!d) return null;
+    const a = d.atual;
+    const seriesSummary: DaraSeriesSummary[] = [];
+    if (Array.isArray(d.meses) && d.meses.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries(`Cirurgias realizadas por mês (${d.ano})`, "barras", d.meses, "mes", [
+          { key: "realizadas", name: "Realizadas" },
+        ]),
+      );
+    }
+    const motivosLista = objParaLista(a?.motivos);
+    if (motivosLista.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries("Motivos de suspensão no mês", "barras", motivosLista, "nome", [
+          { key: "valor", name: "Suspensas" },
+        ]),
+      );
+    }
+    return {
+      route: "/centro-cirurgico",
+      screenTitle: "Centro Cirúrgico — Indicadores mensais",
+      tab: "indicadores",
+      filters: { ano: ref.ano, mes: ref.mes },
+      kpis: [
+        { label: "Programadas no mês", value: a?.programadas ?? null },
+        { label: "Realizadas no mês", value: a?.realizadas ?? null, status: "ok" },
+        { label: "Eletivas realizadas", value: a?.eletivas_realizadas ?? null },
+        { label: "Emergências realizadas", value: a?.emergencias_realizadas ?? null },
+        { label: "Suspensas no mês", value: a?.suspensas ?? null, status: a?.suspensas > 0 ? "perigo" : "ok" },
+        { label: "Taxa de suspensão", value: a?.taxa_suspensao ?? null, unit: "%" },
+        { label: "Tempo de sala utilizado", value: a?.minutos_utilizados ?? null, unit: "min" },
+        { label: "Duração média por cirurgia", value: a?.duracao_media_min ?? null, unit: "min" },
+        { label: "Atraso médio da 1ª cirurgia", value: a?.atraso_medio_min ?? null, unit: "min" },
+        { label: "Taxa de utilização", value: d.taxa_utilizacao ?? null, unit: "%" },
+      ],
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [r.dados, ref.ano, ref.mes]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
   return (
     <>
       <div className="filtros filtros-inline barra-periodo sem-imprimir">
@@ -350,6 +534,54 @@ export function AbaIndicadores() {
 
 export function AbaExecutiva() {
   const { ref, setRef, r } = useMes();
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    const d = r.dados;
+    if (!d) return null;
+    const a = d.atual;
+    const tot = (d.meses ?? []).reduce(
+      (s: any, x: any) => ({
+        realizadas: s.realizadas + x.realizadas,
+        suspensas: s.suspensas + x.suspensas,
+        programadas: s.programadas + x.programadas,
+      }),
+      { realizadas: 0, suspensas: 0, programadas: 0 },
+    );
+    const taxaAno = tot.programadas ? Math.round((1000 * tot.suspensas) / tot.programadas) / 10 : null;
+    const seriesSummary: DaraSeriesSummary[] = [];
+    if (Array.isArray(d.meses) && d.meses.length > 0) {
+      seriesSummary.push(
+        summarizeChartSeries(`Produção mensal do Centro Cirúrgico (${d.ano})`, "barras", d.meses, "mes", [
+          { key: "realizadas", name: "Realizadas" },
+          { key: "suspensas", name: "Suspensas" },
+        ]),
+        summarizeChartSeries(`Taxa de suspensão por mês (${d.ano})`, "linha", d.meses, "mes", [
+          { key: "taxa_suspensao", name: "Suspensão (%)" },
+        ]),
+      );
+    }
+    return {
+      route: "/centro-cirurgico",
+      screenTitle: "Centro Cirúrgico — Visão Executiva",
+      tab: "executiva",
+      filters: { ano: ref.ano, mes: ref.mes },
+      kpis: [
+        { label: "Realizadas no ano", value: tot.realizadas, status: "ok" },
+        { label: "Suspensas no ano", value: tot.suspensas, status: tot.suspensas > 0 ? "perigo" : "ok" },
+        { label: "Taxa de suspensão no ano", value: taxaAno, unit: "%" },
+        { label: "Realizadas no mês", value: a?.realizadas ?? null },
+        { label: "Suspensas no mês", value: a?.suspensas ?? null },
+        { label: "Taxa de suspensão no mês", value: a?.taxa_suspensao ?? null, unit: "%" },
+        { label: "Tempo utilizado no mês", value: a?.minutos_utilizados ?? null, unit: "min" },
+        { label: "Atraso médio da 1ª cirurgia", value: a?.atraso_medio_min ?? null, unit: "min" },
+        { label: "Taxa de utilização", value: d.taxa_utilizacao ?? null, unit: "%" },
+      ],
+      seriesSummary,
+      updatedAt: new Date().toISOString(),
+    };
+  }, [r.dados, ref.ano, ref.mes]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
   return (
     <>
       <div className="filtros filtros-inline barra-periodo sem-imprimir">
@@ -374,9 +606,9 @@ export function AbaExecutiva() {
                   <Kpi tom="alerta" rotulo="Taxa de suspensão" valor={pct(tot.programadas ? (100 * tot.suspensas) / tot.programadas : null)} />
                   <Kpi rotulo="Taxa de utilização" valor={pct(d.taxa_utilizacao)} detalhe={d.taxa_utilizacao === null ? "Depende da grade de horários" : nomeMes} />
                 </div>
-                <GraficoBarras dados={d.meses} x="mes" rotuloX={mes} rotulos series={[{ chave: "realizadas", nome: "Realizadas" }, { chave: "suspensas", nome: "Suspensas", cor: "#B0453A" }]} />
+                <GraficoBarras dados={d.meses} x="mes" rotuloX={mes} rotulos daraTitulo={`Produção mensal do Centro Cirúrgico (${d.ano})`} series={[{ chave: "realizadas", nome: "Realizadas" }, { chave: "suspensas", nome: "Suspensas", cor: "#B0453A" }]} />
                 <h4 className="sub-grafico">Taxa de suspensão por mês</h4>
-                <GraficoLinha altura={200} dados={d.meses} x="mes" rotuloX={mes} rotulos series={[{ chave: "taxa_suspensao", nome: "Suspensão (%)", cor: "#B0453A" }]} />
+                <GraficoLinha altura={200} dados={d.meses} x="mes" rotuloX={mes} rotulos daraTitulo={`Taxa de suspensão por mês (${d.ano})`} series={[{ chave: "taxa_suspensao", nome: "Suspensão (%)", cor: "#B0453A" }]} />
               </Card>
               <div className="grade-2">
                 <Card titulo="02 · Tempo de sala" subtitulo={`${nomeMes} · comparação com o mês anterior`}>

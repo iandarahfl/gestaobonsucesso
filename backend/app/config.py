@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     admin_password: str | None = None
     admin_name: str = "Superadmin"
     max_upload_mb: int = 120
+    # Assistente Dara (opcional; padrão em modo determinístico local)
+    dara_mode: str = "mock"
+    dara_webhook_url: str | None = None
+    dara_api_key: str | None = None
+    dara_base_url: str = "https://api.openai.com/v1/chat/completions"
+    dara_model: str = "gpt-4o-mini"
+    dara_timeout_sec: int = 20
 
     @field_validator("database_url")
     @classmethod

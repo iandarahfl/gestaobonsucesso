@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Cabecalho } from "../components/Layout";
 import { Card, Chip, Estado } from "../components/ui";
+import { DaraSnapshot, requestDaraAction, summarizeChartSeries, useRegisterDaraSnapshot } from "../daraContext";
 import { data, dataHora, int } from "../fmt";
 import { useApi } from "../hooks";
-import { ChecklistHoje, GuiaImportacao } from "./GuiaImportacao";
+import { ChecklistHoje, FONTES, GuiaImportacao } from "./GuiaImportacao";
 
 
 export default function Importacoes() {
@@ -15,6 +16,56 @@ export default function Importacoes() {
   const [resultado, setResultado] = useState<{ ok: boolean; texto: string }[]>([]);
   const entrada = useRef<HTMLInputElement>(null);
   const desc = Object.fromEntries((tipos.dados ?? []).map((t) => [t.tipo, t.descricao]));
+
+  const daraSnapshot = useMemo<DaraSnapshot | null>(() => {
+    if (!ultimas.dados) return null;
+    const obrigatorios = FONTES.filter((f) => f.frequencia !== "Consulta");
+    const hojeStr = new Date().toDateString();
+    let emDia = 0;
+    let desatualizados = 0;
+    let nuncaImportados = 0;
+    for (const fonte of obrigatorios) {
+      const info = ultimas.dados[fonte.tipo];
+      const quando = info?.concluido_em;
+      if (!quando) {
+        nuncaImportados++;
+      } else {
+        const dias = Math.floor((Date.now() - new Date(quando).getTime()) / 86400000);
+        const ok = fonte.frequencia === "Semanal" ? dias < 7 : new Date(quando).toDateString() === hojeStr;
+        if (ok) emDia++;
+        else desatualizados++;
+      }
+    }
+    const pendentesTotal = desatualizados + nuncaImportados;
+    return {
+      route: "/importacoes",
+      screenTitle: "Importações de Dados",
+      filters: {},
+      kpis: [
+        { label: "Relatórios monitorados", value: obrigatorios.length },
+        { label: "Relatórios em dia", value: emDia, status: "ok" },
+        { label: "Relatórios pendentes ou desatualizados", value: pendentesTotal, status: pendentesTotal > 0 ? "alerta" : "ok" },
+        { label: "Relatórios desatualizados", value: desatualizados, status: desatualizados > 0 ? "alerta" : "ok" },
+        { label: "Relatórios nunca importados", value: nuncaImportados, status: nuncaImportados > 0 ? "perigo" : "ok" },
+      ],
+      seriesSummary: [
+        summarizeChartSeries(
+          "Situação do checklist de importações",
+          "barras",
+          [
+            { situacao: "Em dia", quantidade: emDia },
+            { situacao: "Desatualizados", quantidade: desatualizados },
+            { situacao: "Nunca importados", quantidade: nuncaImportados },
+          ],
+          "situacao",
+          [{ key: "quantidade", name: "Relatórios" }],
+        ),
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+  }, [ultimas.dados]);
+
+  useRegisterDaraSnapshot(daraSnapshot);
 
   async function enviar(arquivos: FileList | null) {
     if (!arquivos?.length) return;
@@ -39,7 +90,25 @@ export default function Importacoes() {
 
   return (
     <>
-      <Cabecalho titulo="Importações" sub="Envie os relatórios exportados do SMSRio e do e-SUS Report. O guia abaixo mostra o que exportar, com qual período e quando." />
+      <Cabecalho
+        titulo="Importações"
+        sub="Envie os relatórios exportados do SMSRio e do e-SUS Report. O guia abaixo mostra o que exportar, com qual período e quando."
+        acoes={
+          <button
+            type="button"
+            className="dara-atalho sem-imprimir"
+            onClick={() =>
+              requestDaraAction({
+                question: "Quais relatórios estão pendentes ou desatualizados hoje e qual a rotina recomendada de importação?",
+                mode: "duvida",
+                openDrawer: true,
+              })
+            }
+          >
+            Tirar dúvida com Dara
+          </button>
+        }
+      />
       <div className="grade-2">
         <Card titulo="Enviar relatórios">
           <label className={`soltar ${enviando ? "ocupado" : ""}`}

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Abas, Card, Chip } from "../components/ui";
+import { requestDaraAction } from "../daraContext";
 import { dataHora } from "../fmt";
 
 /** Um relatório de origem: onde exportar, como fazer a primeira carga e a atualização. */
@@ -119,8 +120,26 @@ type AbaGuia = "rotina" | "primeira" | "uso" | "problemas";
 
 export function GuiaImportacao() {
   const [aba, setAba] = useState<AbaGuia>("rotina");
+  const perguntarDara = (
+    <button
+      type="button"
+      className="dara-atalho sem-imprimir"
+      onClick={() =>
+        requestDaraAction({
+          question:
+            aba === "problemas"
+              ? "Estou com dúvidas ou problemas na importação de relatórios do SMSRio e e-SUS. Como posso diagnosticar e corrigir?"
+              : "Explique passo a passo a rotina diária de importação dos relatórios do SMSRio e e-SUS no Gestão HGB.",
+          mode: "duvida",
+          openDrawer: true,
+        })
+      }
+    >
+      Perguntar à Dara sobre importação
+    </button>
+  );
   return (
-    <Card titulo="Guia de importação e uso" className="guia">
+    <Card titulo="Guia de importação e uso" className="guia" acoes={aba === "rotina" || aba === "problemas" ? perguntarDara : undefined}>
       <Abas<AbaGuia> abas={[["rotina", "Rotina diária"], ["primeira", "Primeira carga"], ["uso", "Como usar o sistema"], ["problemas", "Dúvidas e problemas"]]}
         ativa={aba} onChange={setAba} />
 
