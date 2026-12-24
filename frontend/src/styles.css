@@ -1015,8 +1015,8 @@ tr.inativo td { opacity: .55; }
 }
 .dara-ideia-nuvens {
   position: absolute;
-  top: -4px;
-  right: -12px;
+  top: -6px;
+  left: -10px;
   width: 54px;
   height: 29px;
   z-index: 3;
@@ -1027,6 +1027,7 @@ tr.inativo td { opacity: .55; }
   width: 100%;
   height: 100%;
   overflow: visible;
+  transform: scaleX(-1);
   filter: drop-shadow(0 2px 5px rgba(31, 52, 46, .14));
 }
 .dara-ideia-nuvem-forma,
