@@ -255,8 +255,9 @@ function createId(): string {
 }
 
 /**
- * Pilha de vídeos WebM com canal alpha transparente (VP9 yuva420p) e fallback
- * instantâneo para WebP estático enquanto carrega ou caso o navegador não suporte.
+ * Pilha de vídeos WebM com canal alpha transparente (VP9 yuva420p), crossfade
+ * suave entre cenas (mantendo o vídeo anterior vivo durante a transição) e
+ * fallback instantâneo para WebP estático.
  */
 function DaraVideoStack({
   state,
@@ -268,13 +269,28 @@ function DaraVideoStack({
   style?: CSSProperties;
 }) {
   const videoRefs = useRef<Partial<Record<DaraVideoState, HTMLVideoElement | null>>>({});
+  const pauseTimersRef = useRef<Partial<Record<DaraVideoState, number>>>({});
+  const prevStateRef = useRef<DaraVideoState>(state);
+  const [prevState, setPrevState] = useState<DaraVideoState | null>(null);
   const [readyMap, setReadyMap] = useState<Partial<Record<DaraVideoState, boolean>>>({});
   const [failedMap, setFailedMap] = useState<Partial<Record<DaraVideoState, boolean>>>({});
 
   useEffect(() => {
+    const previous = prevStateRef.current;
+    if (previous !== state) {
+      setPrevState(previous);
+      prevStateRef.current = state;
+    }
+
+    const clearPrevTimer = window.setTimeout(() => {
+      setPrevState(null);
+    }, 520);
+
     for (const s of ALL_STATES) {
       const el = videoRefs.current[s];
       if (!el) continue;
+      window.clearTimeout(pauseTimersRef.current[s]);
+
       if (s === state) {
         if (s !== "idle") {
           try {
@@ -287,10 +303,26 @@ function DaraVideoStack({
           /* autoplay pode aguardar interação */
         });
       } else {
-        el.pause();
+        // Mantém o vídeo anterior reproduzindo durante o crossfade para evitar corte seco.
+        pauseTimersRef.current[s] = window.setTimeout(() => {
+          el.pause();
+        }, 520);
       }
     }
+
+    return () => {
+      window.clearTimeout(clearPrevTimer);
+    };
   }, [state]);
+
+  useEffect(() => {
+    const timers = pauseTimersRef.current;
+    return () => {
+      for (const s of ALL_STATES) {
+        window.clearTimeout(timers[s]);
+      }
+    };
+  }, []);
 
   const activeVideoReady = Boolean(readyMap[state] && !failedMap[state]);
 
@@ -323,7 +355,11 @@ function DaraVideoStack({
               setFailedMap((prev) => (prev[s] ? prev : { ...prev, [s]: true }))
             }
             className={`dara-sprite-layer dara-video-layer ${
-              s === state && readyMap[s] ? "ativa" : ""
+              s === state && readyMap[s]
+                ? "ativa"
+                : s === prevState && readyMap[s]
+                  ? "saindo"
+                  : ""
             }`}
           />
         ),

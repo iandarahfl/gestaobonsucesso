@@ -818,15 +818,25 @@ tr.inativo td { opacity: .55; }
   height: 100%;
   object-fit: contain;
   opacity: 0;
+  z-index: 1;
+  transform: scale(.985);
   pointer-events: none;
   user-select: none;
-  transition: opacity .2s ease;
+  transition: opacity .48s cubic-bezier(.22, 1, .36, 1), transform .48s cubic-bezier(.22, 1, .36, 1);
+  will-change: opacity, transform;
 }
 .dara-video-layer {
   background: transparent;
 }
+.dara-sprite-layer.saindo {
+  opacity: 0;
+  z-index: 1;
+  transform: scale(.99);
+}
 .dara-sprite-layer.ativa {
   opacity: 1;
+  z-index: 2;
+  transform: scale(1);
 }
 .dara-sombra {
   position: relative;
