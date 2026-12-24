@@ -449,9 +449,20 @@ function DaraPortraitStage({ mood }: { mood: AvatarMood }) {
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      <div className={`dara-avatar-anel mood-${mood}`} aria-hidden="true" />
+      <div className={`dara-ideia-nuvens mood-${mood}`} aria-hidden="true">
+        <svg viewBox="0 0 64 34" className="dara-ideia-svg">
+          <circle cx="14" cy="30" r="2.4" className="dara-ideia-bolha b1" />
+          <circle cx="21" cy="24.5" r="3.4" className="dara-ideia-bolha b2" />
+          <path
+            d="M27 21.5h22.5a6.5 6.5 0 0 0 .8-12.95A8.8 8.8 0 0 0 33.4 6.2a7 7 0 0 0-9.6 6.45A5.4 5.4 0 0 0 27 21.5Z"
+            className="dara-ideia-nuvem-forma"
+          />
+          <circle cx="33.5" cy="14" r="1.8" className="dara-ideia-ponto p1" />
+          <circle cx="39.5" cy="14" r="1.8" className="dara-ideia-ponto p2" />
+          <circle cx="45.5" cy="14" r="1.8" className="dara-ideia-ponto p3" />
+        </svg>
+      </div>
       <DaraVideoStack state={state} className="dara-portrait-stack" />
-      <span className="dara-avatar-badge">{MOOD_LABEL[mood]}</span>
     </div>
   );
 }
