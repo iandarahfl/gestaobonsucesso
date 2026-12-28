@@ -68,22 +68,24 @@ export default function Inicio() {
       </div>
       <section className="card">
         <header className="card-cab"><h2>Atualização dos dados</h2><span className="muted">Relatórios do SMSRio e do e-SUS importados no sistema</span></header>
-        <table className="tabela">
+        <div className="tabela-rolagem">
+        <table className="tabela tabela-atualizacao">
           <thead><tr><th>Relatório</th><th>Importado em</th><th>Arquivo</th><th>Registros</th></tr></thead>
           <tbody>
             {Object.entries(NOMES).map(([k, nome]) => {
               const i = ultimas.dados?.[k];
               return (
                 <tr key={k}>
-                  <td>{nome}</td>
-                  <td>{i ? <>{dataHora(i.concluido_em)} {desatualizado(i.concluido_em) && <span className="chip chip-alerta">há mais de 1 dia</span>}</> : <span className="chip chip-alerta">Nunca importado</span>}</td>
-                  <td className="muted">{i?.arquivo_nome ?? "—"}</td>
-                  <td>{i ? int(i.linhas_lidas) : "—"}</td>
+                  <td data-rotulo="Relatório"><b>{nome}</b></td>
+                  <td data-rotulo="Importado em"><span className="valor-atualizacao">{i ? <>{dataHora(i.concluido_em)} {desatualizado(i.concluido_em) && <span className="chip chip-alerta">há mais de 1 dia</span>}</> : <span className="chip chip-alerta">Nunca importado</span>}</span></td>
+                  <td data-rotulo="Arquivo" className="muted col-arquivo" title={i?.arquivo_nome ?? undefined}><span>{i?.arquivo_nome ?? "—"}</span></td>
+                  <td data-rotulo="Registros">{i ? int(i.linhas_lidas) : "—"}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+        </div>
       </section>
     </>
   );

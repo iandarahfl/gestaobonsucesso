@@ -621,3 +621,21 @@ span.check-sapc { cursor: default; border: 0; }
 .num-curto { width: 60px; }
 tr.inativo td { opacity: .55; }
 .campo-form { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; font-size: 13px; color: var(--cinza); }
+
+/* Início: tabela de atualização dos dados não pode alargar a página no celular */
+.tabela-atualizacao .col-arquivo { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) {
+  .conteudo { overflow-x: clip; }
+  .card-cab { flex-wrap: wrap; }
+  .tabela-atualizacao thead { display: none; }
+  .tabela-atualizacao, .tabela-atualizacao tbody, .tabela-atualizacao tr, .tabela-atualizacao td { display: block; width: 100%; }
+  .tabela-atualizacao tr { padding: 10px 0; border-bottom: 1px solid var(--borda); }
+  .tabela-atualizacao tr:last-child { border-bottom: 0; }
+  .tabela-atualizacao td { border: 0; padding: 2px 0; display: flex; gap: 10px; justify-content: space-between; align-items: baseline; min-width: 0; }
+  .tabela-atualizacao td::before { content: attr(data-rotulo); flex: none; font-size: 12px; color: var(--cinza); }
+  .tabela-atualizacao td:first-child { padding-bottom: 4px; }
+  .tabela-atualizacao td:first-child::before { display: none; }
+  .tabela-atualizacao .col-arquivo { max-width: none; }
+  .tabela-atualizacao .col-arquivo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tabela-atualizacao .valor-atualizacao { text-align: right; }
+}
