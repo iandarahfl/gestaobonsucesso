@@ -231,7 +231,7 @@ def importar_programacao(db: Session, abas: dict[str, pd.DataFrame], imp: m.Impo
     }
     fila = _vincular_fila(db, {x["prontuario_chave"] for x in linhas})
     vistos: set = set()
-    repetidas = 0
+    repetidas = preservadas = 0
     for x in linhas:
         if not x["data"]:
             r.ignoradas += 1
@@ -249,6 +249,9 @@ def importar_programacao(db: Session, abas: dict[str, pd.DataFrame], imp: m.Impo
         if atual is None:
             db.add(m.ProgramacaoInternacao(origem="importacao", **valores))
             r.inseridas += 1
+        elif atual.origem == "sistema":  # editada no sistema: a planilha não sobrescreve
+            preservadas += 1
+            r.ignoradas += 1
         else:
             for c, v in valores.items():
                 setattr(atual, c, v)
@@ -262,6 +265,8 @@ def importar_programacao(db: Session, abas: dict[str, pd.DataFrame], imp: m.Impo
     r.periodo_inicio, r.periodo_fim = min(cobertas), max(cobertas)
     if repetidas:
         r.avisos.append(f"{repetidas} linha(s) repetida(s) no mesmo dia foram ignoradas.")
+    if preservadas:
+        r.avisos.append(f"{preservadas} paciente(s) editado(s) no sistema foram mantidos como estão (a planilha não sobrescreve).")
     if sobra:
         r.avisos.append(f"{len(sobra)} paciente(s) que não estão mais na planilha foram retirados da programação desses dias.")
     sem_data = sum(1 for x in linhas if not x.get("data"))

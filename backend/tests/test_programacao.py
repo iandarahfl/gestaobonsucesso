@@ -69,3 +69,50 @@ def test_perfil_sapc_importa_so_programacao(cliente, db):
     h = entrar(cliente, "sapc@exemplo.com")
     _enviar(cliente, h, "prog.xlsx", amostras.programacao_xlsx())
     _enviar(cliente, h, "fila.xls", amostras.fila(), status=422)
+
+
+def test_cadastro_remarcar_cancelar(cliente):
+    h = entrar(cliente)
+    _enviar(cliente, h, "fila.xls", amostras.fila())
+    achados = cliente.get("/api/sapc/programacao/buscar-fila?q=TESTE", headers=h).json()["itens"]
+    assert achados
+    fid = achados[0]["id"]
+
+    r = cliente.post("/api/sapc/programacao", headers=h, json={"data_programada": "2027-01-05", "fila_id": fid, "leito_programado": "222.4", "perfil": "ADULTO"})
+    assert r.status_code == 201, r.text
+    p = r.json()
+    assert p["nome"] == achados[0]["nome"] and p["leito_programado"] == "222/04" and p["origem"] == "sistema" and p["desfecho"] == "aguardando"
+    # mesmo paciente no mesmo dia: recusado; outro paciente no mesmo leito: alerta
+    assert cliente.post("/api/sapc/programacao", headers=h, json={"data_programada": "2027-01-05", "fila_id": fid}).status_code == 409
+    assert cliente.post("/api/sapc/programacao", headers=h, json={"data_programada": "2027-01-05", "nome": "AVULSO TESTE",
+                                                                   "regulacao": "TRATAMENTO CLINICO", "leito_programado": "222/04"}).status_code == 201
+    dia = cliente.get("/api/sapc/programacao/dia?data=2027-01-05", headers=h).json()
+    assert all("leito_repetido" in x["alertas"] for x in dia["itens"])
+    assert {x["tipo"] for x in dia["itens"]} == {"eletiva", "tratamento_clinico"}
+    assert cliente.post("/api/sapc/programacao", headers=h, json={"data_programada": "2027-01-05", "nome": "X", "leito_programado": "abc"}).status_code == 422
+
+    e = cliente.put(f"/api/sapc/programacao/{p['id']}", headers=h, json={**{k: p[k] for k in ("perfil", "nome", "prontuario", "clinica", "procedimento")},
+                                                                       "data_programada": "2027-01-05", "nao_necessita_leito": True, "fila_id": fid})
+    assert e.status_code == 200 and e.json()["leito_programado"] is None and e.json()["nao_necessita_leito"]
+
+    n = cliente.post(f"/api/sapc/programacao/{p['id']}/remarcar", headers=h, json={"nova_data": "2027-01-08", "motivo": "sem leito"})
+    assert n.status_code == 201 and n.json()["data_programada"] == "2027-01-08"
+    velho = next(x for x in cliente.get("/api/sapc/programacao/dia?data=2027-01-05", headers=h).json()["itens"] if x["id"] == p["id"])
+    assert velho["desfecho"] == "nao_internou" and velho["motivo_nao_internacao"] == "Cirurgia remarcada"
+    assert velho["outras_datas"] == ["2027-01-08"]
+
+    c = cliente.post(f"/api/sapc/programacao/{n.json()['id']}/cancelar", headers=h, json={"motivo": "paciente desistiu"})
+    assert c.json()["desfecho"] == "cancelada"
+    assert cliente.delete(f"/api/sapc/programacao/{n.json()['id']}", headers=h).status_code == 204
+
+
+def test_reenvio_nao_sobrescreve_edicao(cliente):
+    h = entrar(cliente)
+    _enviar(cliente, h, "prog.xlsx", amostras.programacao_xlsx())
+    x = next(i for i in cliente.get("/api/sapc/programacao/dia?data=2026-12-01", headers=h).json()["itens"] if i["prontuario"] == "1001")
+    corpo = {k: x[k] for k in ("perfil", "nome", "prontuario", "clinica", "procedimento", "regulacao")}
+    assert cliente.put(f"/api/sapc/programacao/{x['id']}", headers=h, json={**corpo, "data_programada": "2026-12-01", "leito_programado": "131/07"}).status_code == 200
+    imp = _enviar(cliente, h, "prog.xlsx", amostras.programacao_xlsx())
+    assert "editado(s) no sistema" in imp["mensagem"]
+    x = next(i for i in cliente.get("/api/sapc/programacao/dia?data=2026-12-01", headers=h).json()["itens"] if i["prontuario"] == "1001")
+    assert x["leito_programado"] == "131/07"
