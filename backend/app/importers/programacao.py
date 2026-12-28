@@ -76,7 +76,7 @@ def _so_asteriscos(v: object) -> bool:
 
 def normalizar_regulacao(v: object) -> str:
     s = norm(v)
-    if not s or s in {"NONE", "SEM INFORMACAO"}:
+    if not s or s in {"NONE", "X", "XX", "XXX", "-"} or s.startswith("SEM I"):
         return "SEM INFORMAÇÃO"
     if s.startswith("SISREG"):
         return "SISREG"
@@ -112,6 +112,12 @@ def _idade(v: object) -> str | None:
 # ------------------------------------------------------------------ leitura do .xlsx
 
 
+def dia_da_aba(nome: object) -> int | None:
+    """Dia do mês pelo nome da aba: "05" (Google Sheets) ou "05-01", "05.01", "05-01-2026" (planilhas antigas em Excel)."""
+    r = re.fullmatch(r"\s*(\d{1,2})(?:\s*[-./_ ]\s*\d{1,2}(?:\s*[-./_ ]\s*\d{2,4})?)?\s*", str(nome))
+    return int(r[1]) if r and 1 <= int(r[1]) <= 31 else None
+
+
 def ler_planilha_sapc(conteudo: bytes) -> tuple[m.TipoImportacao, dict[str, pd.DataFrame]] | None:
     """Reconhece as planilhas do SAPC (várias abas). Devolve None se o arquivo não for uma delas."""
     if not conteudo[:2] == b"PK":
@@ -123,7 +129,7 @@ def ler_planilha_sapc(conteudo: bytes) -> tuple[m.TipoImportacao, dict[str, pd.D
     for nome, df in abas.items():
         if norm(nome) == ABA_CONTROLE:
             return m.TipoImportacao.CONTROLE_ELETIVAS, {nome: df}
-    dias = {n: df for n, df in abas.items() if re.fullmatch(r"\d{1,2}", str(n).strip())}
+    dias = {n: df for n, df in abas.items() if dia_da_aba(n)}
     if dias and any(_cabecalho_programacao(df) is not None for df in dias.values()):
         return m.TipoImportacao.PROGRAMACAO, dias
     return None
@@ -215,18 +221,27 @@ def importar_programacao(db: Session, abas: dict[str, pd.DataFrame], imp: m.Impo
     cobertas: set[date] = set()
     for nome_aba, df in abas.items():
         try:
-            cobertas.add(date(ano, mes, int(str(nome_aba).strip())))
+            cobertas.add(date(ano, mes, dia_da_aba(nome_aba) or 0))
         except ValueError:
             continue
     for x in linhas:
         if x["data"] is None or (x["data"].year, x["data"].month) != (ano, mes):
             # a coluna DATA às vezes vem vazia ou com outro dia: vale o dia da aba
             try:
-                x["data"] = date(ano, mes, int(x["aba"]))
+                x["data"] = date(ano, mes, dia_da_aba(x["aba"]) or 0)
             except ValueError:
                 pass
         if x["data"]:
             cobertas.add(x["data"])
+            for c in ("data_cirurgia", "provavel_alta"):  # ano digitado errado na virada (ex.: 02/01/2025 numa programação de 01/01/2026)
+                v = x[c]
+                if v and v.year != x["data"].year:
+                    try:
+                        cand = v.replace(year=x["data"].year)
+                    except ValueError:
+                        continue
+                    if -1 <= (cand - x["data"]).days <= 15 and not -1 <= (v - x["data"]).days <= 15:
+                        x[c] = cand
 
     existentes = {
         (p.data_programada, p.prontuario_chave): p
@@ -287,7 +302,7 @@ def _desfecho_controle(clinica: str | None) -> str | None:
         return None
     if "NAO INTERN" in s:
         return m.Desfecho.NAO_INTERNOU.value
-    if "VIRTUAL" in s:
+    if "VIRTUAL" in s or "HOSPITAL DIA" in s or "HOSPITAL-DIA" in s:  # hospital-dia é leito virtual (ZZZ) no e-SUS
         return m.Desfecho.LEITO_VIRTUAL.value
     return m.Desfecho.INTERNOU.value
 
