@@ -38,8 +38,8 @@ export function CheckSapc({ g, onClick }: { g?: GrupoStatus; onClick?: () => voi
 export function ChecksSapc({ s, onAbrir }: { s?: { grupos: Record<string, GrupoStatus> } | null; onAbrir: () => void }) {
   return (
     <>
-      {GRUPOS_SAPC.map(([k]) => (
-        <td key={k} className="col-check"><CheckSapc g={s?.grupos?.[k]} onClick={onAbrir} /></td>
+      {GRUPOS_SAPC.map(([k, rotulo]) => (
+        <td key={k} className="col-check" data-rotulo={rotulo}><CheckSapc g={s?.grupos?.[k]} onClick={onAbrir} /></td>
       ))}
     </>
   );
