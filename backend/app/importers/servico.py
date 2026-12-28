@@ -7,8 +7,13 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from .fontes import detectar_tipo, executar, separar_emergencia
+from .programacao import conferir, importar_controle, importar_programacao, ler_planilha_sapc
 from .leitura import ler_tabela
 from .tipos import ErroImportacao
+
+
+TIPOS_CONFERENCIA = {m.TipoImportacao.INTERNACOES, m.TipoImportacao.PROGRAMACAO, m.TipoImportacao.CONTROLE_ELETIVAS}
+TIPOS_SAPC = {m.TipoImportacao.PROGRAMACAO, m.TipoImportacao.CONTROLE_ELETIVAS}
 
 
 def _executar_registro(db: Session, tipo: m.TipoImportacao, bruto, nome_arquivo: str, sha: str,
@@ -22,7 +27,19 @@ def _executar_registro(db: Session, tipo: m.TipoImportacao, bruto, nome_arquivo:
     )
     db.add(imp)
     db.flush()
-    r = executar(db, tipo, bruto, imp)
+    if tipo == m.TipoImportacao.PROGRAMACAO:
+        r = importar_programacao(db, bruto, imp)
+    elif tipo == m.TipoImportacao.CONTROLE_ELETIVAS:
+        r = importar_controle(db, bruto, imp)
+    else:
+        r = executar(db, tipo, bruto, imp)
+    if tipo in TIPOS_CONFERENCIA:
+        db.flush()
+        c = conferir(db)
+        if c:
+            r.avisos.append(
+                f"Conferência da programação refeita: {c.get('internou', 0)} internaram, {c.get('leito_virtual', 0)} em leito virtual, "
+                f"{c.get('nao_internou', 0)} não internaram e {c.get('aguardando', 0) + c.get('sem_esus', 0)} aguardam o e-SUS.")
     imp.status = "concluida"
     imp.concluido_em = datetime.now()
     imp.linhas_lidas, imp.inseridas, imp.atualizadas = r.linhas_lidas, r.inseridas, r.atualizadas
@@ -42,9 +59,16 @@ def importar_arquivo(
     usuario: m.Usuario | None = None,
     tipo: m.TipoImportacao | None = None,
     referencia: datetime | None = None,
+    permitidos: set[m.TipoImportacao] | None = None,
 ) -> m.Importacao:
-    bruto = ler_tabela(conteudo, nome_arquivo)
-    detectado = detectar_tipo(bruto)
+    sapc = ler_planilha_sapc(conteudo)
+    if sapc:
+        detectado, bruto = sapc
+    else:
+        bruto = ler_tabela(conteudo, nome_arquivo)
+        detectado = detectar_tipo(bruto)
+    if permitidos is not None and detectado not in permitidos:
+        raise ErroImportacao("Seu perfil só importa a programação de internação e o controle de internações eletivas.")
     if tipo and tipo != detectado:
         raise ErroImportacao(f"O arquivo parece ser do tipo '{detectado.value}', e não '{tipo.value}'.")
     sha = hashlib.sha256(conteudo).hexdigest()
