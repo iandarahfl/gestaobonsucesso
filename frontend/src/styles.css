@@ -1613,3 +1613,4 @@ button.prog-achado:hover { background: var(--verde-claro); }
   @page { margin: 12mm; }
 }
 @media print { #impressao-sapc .folha { page: paisagem; } @page paisagem { size: A4 landscape; } }
+h4.sub-card { font-size: 13px; margin: 16px 0 8px; color: var(--texto-2, #5E6E69); font-weight: 600; }

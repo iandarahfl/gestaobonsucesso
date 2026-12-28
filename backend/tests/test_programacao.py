@@ -116,3 +116,21 @@ def test_reenvio_nao_sobrescreve_edicao(cliente):
     assert "editado(s) no sistema" in imp["mensagem"]
     x = next(i for i in cliente.get("/api/sapc/programacao/dia?data=2026-12-01", headers=h).json()["itens"] if i["prontuario"] == "1001")
     assert x["leito_programado"] == "131/07"
+
+
+def test_indicadores_com_salas(cliente):
+    h = entrar(cliente)
+    _enviar(cliente, h, "internacao.csv", amostras.internacoes_csv())
+    _enviar(cliente, h, "prog.xlsx", amostras.programacao_xlsx())
+    r = cliente.get("/api/sapc/programacao/indicadores?de=2026-12&ate=2026-12", headers=h).json()
+    assert r["salas"]["periodo"] is None and r["pct_cirurgia"] is None
+    _enviar(cliente, h, "ExtracaoPeriodoSalasCirurgicas.xls", amostras.cirurgias())
+    r = cliente.get("/api/sapc/programacao/indicadores?de=2026-12&ate=2026-12", headers=h).json()
+    assert r["programados"] == 5 and r["canceladas"] == 1
+    assert r["salas"]["situacao"].get("realizada") == 1 and r["cirurgia_realizada"] == 1
+    assert r["espera_mediana"] == 30.5  # inserção 01/11; internações em 01, 01, 02 e 03/12
+    assert [x["mes"] for x in r["mensal"]] == ["2026-12"]
+    assert {x["grupo"] for x in r["por_regulacao"]} >= {"SISREG", "SER"}
+    assert cliente.get("/api/sapc/programacao/indicadores?de=2026-12&ate=2026-11", headers=h).status_code == 422
+    hd = entrar(cliente, "dir@exemplo.com")
+    assert cliente.get("/api/sapc/programacao/indicadores?de=2026-12&ate=2026-12", headers=hd).status_code == 200
