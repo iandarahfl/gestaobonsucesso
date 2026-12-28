@@ -106,3 +106,62 @@ def impedimentos() -> bytes:
         ["2269880", "HGB", "121", "2", "ORTOPEDIA", "ORTOPEDIA", "01/12/2026", "Isolamento", "123", "05/12/2026", "OK", "456"],
         ["2269880", "HGB", "121", "1", "ORTOPEDIA", "ORTOPEDIA", "15/12/2026", "Estrutural - Elétrica", "123", "", "", ""],
     ], th=True)
+
+
+def _xlsx(abas: dict[str, list[list]]) -> bytes:
+    import io
+
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    for nome, linhas in abas.items():
+        ws = wb.create_sheet(nome)
+        for linha in linhas:
+            ws.append(linha)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+PROG_COLS = ["DATA", "PERFIL", "PRONTUÁRIO", "REGULAÇÃO", "FILA CIRÚGICA", "DATA DA INSERÇÃO", "NOME DO PACIENTE", "S I A",
+             "MAPA CIRÚRGICO", "IDADE", "SEXO", "CLÍNICA", "MÉDICO", "PROCEDIMENTO", "PROVÁVEL ALTA", "LEITO"]
+
+
+def programacao_xlsx() -> bytes:
+    """Planilha de programação fictícia: abas por dia, cabeçalho na 7ª linha e rodapé QUANTITATIVO."""
+    from datetime import datetime as dt
+
+    topo = [[None]] * 5 + [["PROGRAMAÇÃO DE INTERNAÇÃO"]]
+    rodape = [["QUANTITATIVO"], [1, "ADULTO FEMININA"]]
+
+    def linha(d, pront, reg, nome, leito, *extra, perfil="ADULTO", sexo="F", clin="CIRURGIA GERAL"):
+        return [dt(2026, 12, d), perfil, pront, reg, 7.0, dt(2026, 11, 1), nome, None, dt(2026, 12, d + 1), 50.0, sexo,
+                clin, "DR A.", "COLECISTECTOMIA", dt(2026, 12, d + 2), leito, *extra]
+
+    return _xlsx({
+        "01": topo + [PROG_COLS, linha(1, 1001.0, "SISREG", "MARIA TESTE", "121/01"),
+                      linha(1, 5555.0, "SER", "PEDRO TESTE", "222/04", sexo="M"),
+                      linha(1, 7777.0, "SER", "ANA TESTE", "222/05", "CANCELADA")] + rodape,
+        "02": topo + [PROG_COLS, linha(2, 1002.0, "TRATAMENTO CLINICO", "JOAO TESTE", "***", sexo="M", clin="CLINICA MEDICA")] + rodape,
+        "03": topo + [PROG_COLS, linha(3, 1003.0, "EMERGENCIA", "CARLA TESTE", "146.05", clin="UROLOGIA")] + rodape,
+        "04": topo + [PROG_COLS] + rodape,
+    })
+
+
+def controle_xlsx() -> bytes:
+    from datetime import datetime as dt
+
+    cols = ["DATA", "PRONT", "Fila cirurg", "NOME DO PACIENTE", "ID", "CLÍNICA SOLICITANTE ", "PROCEDIMENTOS",
+            "CLÍNICA DE INTERNAÇÃO", "Enf/Leito", "OBSERVAÇÕES 1", "OBSERVAÇÕES 2", "Conferência \ncom ESUS Report"]
+    return _xlsx({
+        "Informes": [["x"]],
+        "Internações eletivas": [
+            cols,
+            [dt(2026, 12, 1), "1001", dt(2026, 11, 1), "MARIA TESTE", "50", "CIRURGIA GERAL", "COLECISTECTOMIA", "cirurgia geral", "121/01", None, None, None],
+            [dt(2026, 12, 1), "5555", dt(2026, 11, 1), "PEDRO TESTE", "50", "CIRURGIA GERAL", "COLECISTECTOMIA", "cirurgia geral", "222.04", None,
+             "doc de internação não devolvido", None],
+            [dt(2026, 12, 1), "8888", "NAO SE APLICA", "LUCAS TESTE", "40", "UROLOGIA", "RTU", "urologia", "145 02",
+             "NÃO RELACIONADO NA PROGRAMAÇÃO", None, None],
+        ],
+    })

@@ -8,7 +8,7 @@ from .. import models as m
 from ..config import get_settings
 from ..db import get_db
 from ..deps import exigir, usuario_atual
-from ..importers.servico import importar_arquivo
+from ..importers.servico import TIPOS_SAPC, importar_arquivo
 from ..importers.tipos import ErroImportacao
 from ..schemas import ImportacaoOut
 
@@ -22,6 +22,8 @@ DESCRICOES = {
     "movimentacao": "Histórico de movimentação (SMSRio, até 7 dias)",
     "internacoes": "Relatório de internação (e-SUS Report)",
     "impedimentos": "Histórico de impedimentos de leitos (SMSRio, até 31 dias)",
+    "programacao": "Programação de internação do SAPC (planilha do mês, uma aba por dia)",
+    "controle_eletivas": "Controle de transferências, aba Internações eletivas",
 }
 
 
@@ -65,7 +67,7 @@ async def enviar(
     arquivo: UploadFile = File(...),
     tipo: m.TipoImportacao | None = Form(None),
     referencia: datetime | None = Form(None),
-    u: m.Usuario = Depends(exigir(*m.PERFIS_IMPORTACAO)),
+    u: m.Usuario = Depends(exigir(*(m.PERFIS_IMPORTACAO | m.PERFIS_SAPC))),
     db: Session = Depends(get_db),
 ):
     conteudo = await arquivo.read()
@@ -73,7 +75,8 @@ async def enviar(
     if len(conteudo) > limite:
         raise HTTPException(413, f"Arquivo maior que {get_settings().max_upload_mb} MB.")
     try:
-        imp = importar_arquivo(db, conteudo, arquivo.filename or "arquivo", u, tipo, referencia)
+        permitidos = None if u.perfil in {p.value for p in m.PERFIS_IMPORTACAO} else TIPOS_SAPC
+        imp = importar_arquivo(db, conteudo, arquivo.filename or "arquivo", u, tipo, referencia, permitidos)
     except ErroImportacao as exc:
         raise HTTPException(422, str(exc))
     return _out(imp)

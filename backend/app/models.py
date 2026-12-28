@@ -48,6 +48,8 @@ class TipoImportacao(StrEnum):
     MOVIMENTACAO = "movimentacao"  # Histórico de movimentação (SMSRio, 7 dias)
     INTERNACOES = "internacoes"  # Relatório de internação (e-SUS Report)
     IMPEDIMENTOS = "impedimentos"  # Histórico de impedimentos de leitos (SMSRio, até 31 dias)
+    PROGRAMACAO = "programacao"  # Programação de internação do SAPC (planilha Google, uma aba por dia)
+    CONTROLE_ELETIVAS = "controle_eletivas"  # Controle de transferências, aba "Internações eletivas"
 
 
 def agora() -> datetime:
@@ -466,6 +468,91 @@ class Internacao(Base):
     medico_assistente: Mapped[str | None] = mapped_column(String(200))
     importacao_id: Mapped[int | None] = mapped_column(ForeignKey("importacoes.id"))
     atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, onupdate=agora)
+
+
+# --------------------------------------------------------------------------- programação SAPC
+
+
+class ProgTipo(StrEnum):
+    ELETIVA = "eletiva"  # SISREG, SER ou sem informação
+    TRATAMENTO_CLINICO = "tratamento_clinico"
+    EMERGENCIA = "emergencia"
+
+
+class Desfecho(StrEnum):
+    AGUARDANDO = "aguardando"  # ainda dentro da janela (até 3 dias depois da data programada)
+    SEM_ESUS = "sem_esus"  # o relatório de internação do e-SUS ainda não cobre o dia programado
+    INTERNOU = "internou"
+    LEITO_VIRTUAL = "leito_virtual"
+    NAO_INTERNOU = "nao_internou"
+    CANCELADA = "cancelada"
+
+
+class ProgramacaoInternacao(Base):
+    """Paciente programado para internar num dia (eletiva, tratamento clínico ou emergência).
+
+    A conferência automática procura no relatório de internação do e-SUS o mesmo prontuário
+    internado entre 1 dia antes e 3 dias depois da data programada. O desfecho manual, quando
+    preenchido na conferência, prevalece sobre o automático.
+    """
+
+    __tablename__ = "programacao_internacao"
+    __table_args__ = (Index("ix_prog_data_pront", "data_programada", "prontuario_chave"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    data_programada: Mapped[date] = mapped_column(Date, index=True)
+    data_cirurgia: Mapped[date | None] = mapped_column(Date)  # mapa cirúrgico
+    tipo: Mapped[str] = mapped_column(String(20), index=True, default=ProgTipo.ELETIVA.value)
+    perfil: Mapped[str | None] = mapped_column(String(30))  # ADULTO, PED...
+    regulacao: Mapped[str | None] = mapped_column(String(30))  # SISREG | SER | TRATAMENTO CLINICO | EMERGENCIA
+    prontuario: Mapped[str | None] = mapped_column(String(20))
+    prontuario_chave: Mapped[str | None] = mapped_column(String(20), index=True)  # só dígitos, sem zeros à esquerda
+    nome: Mapped[str | None] = mapped_column(String(200))
+    idade: Mapped[str | None] = mapped_column(String(20))
+    sexo: Mapped[str | None] = mapped_column(String(10))
+    clinica: Mapped[str | None] = mapped_column(String(80), index=True)
+    medico: Mapped[str | None] = mapped_column(String(120))
+    procedimento: Mapped[str | None] = mapped_column(String(300))
+    posicao_fila: Mapped[int | None] = mapped_column(Integer)
+    data_insercao_fila: Mapped[date | None] = mapped_column(Date)
+    provavel_alta: Mapped[date | None] = mapped_column(Date)
+    leito_programado: Mapped[str | None] = mapped_column(String(10))  # 222/01
+    leito_texto: Mapped[str | None] = mapped_column(String(120))  # como veio na planilha
+    nao_necessita_leito: Mapped[bool] = mapped_column(Boolean, default=False)
+    cancelada: Mapped[bool] = mapped_column(Boolean, default=False)
+    observacao: Mapped[str | None] = mapped_column(String(500))
+    fora_programacao: Mapped[bool] = mapped_column(Boolean, default=False)  # só apareceu no controle
+    fila_id: Mapped[int | None] = mapped_column(ForeignKey("fila_cirurgica.id", ondelete="SET NULL"), index=True)
+    origem: Mapped[str] = mapped_column(String(20), default="importacao")  # importacao | controle | sistema
+    importacao_id: Mapped[int | None] = mapped_column(ForeignKey("importacoes.id"))
+    # conferência automática (e-SUS)
+    desfecho_auto: Mapped[str] = mapped_column(String(20), default=Desfecho.AGUARDANDO.value, index=True)
+    internacao_id: Mapped[int | None] = mapped_column(ForeignKey("internacoes.id", ondelete="SET NULL"))
+    data_internacao: Mapped[date | None] = mapped_column(Date)
+    leito_real: Mapped[str | None] = mapped_column(String(10))
+    especialidade_real: Mapped[str | None] = mapped_column(String(120))
+    # conferência manual da planilha de controle (histórico) e do sistema
+    controle_desfecho: Mapped[str | None] = mapped_column(String(20))
+    controle_clinica: Mapped[str | None] = mapped_column(String(80))
+    controle_leito: Mapped[str | None] = mapped_column(String(10))
+    controle_obs: Mapped[str | None] = mapped_column(String(500))
+    desfecho_manual: Mapped[str | None] = mapped_column(String(20))
+    motivo_nao_internacao: Mapped[str | None] = mapped_column(String(60))
+    folha_devolvida: Mapped[bool | None] = mapped_column(Boolean)
+    documento_devolvido: Mapped[bool | None] = mapped_column(Boolean)
+    obs_conferencia: Mapped[str | None] = mapped_column(String(500))
+    conferido_em: Mapped[datetime | None] = mapped_column(DateTime)
+    conferido_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, onupdate=agora)
+
+    conferido_por: Mapped[Usuario | None] = relationship()
+
+    @property
+    def desfecho(self) -> str:
+        if self.cancelada:
+            return Desfecho.CANCELADA.value
+        return self.desfecho_manual or self.desfecho_auto
 
 
 __all__ = [n for n in dir() if not n.startswith("_") and n not in {"func"}]

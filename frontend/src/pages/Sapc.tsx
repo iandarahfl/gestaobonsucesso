@@ -2,12 +2,13 @@ import { useState } from "react";
 import { api, podeSapc } from "../api";
 import { useAuth } from "../auth";
 import { Cabecalho } from "../components/Layout";
+import { Programacao } from "../components/Programacao";
 import { ChecksSapc, FichaSapc, GRUPOS_SAPC, ROTULO_ESTADO, TOM_ESTADO } from "../components/Sapc";
 import { Abas, Barras, Card, Chip, Estado, Kpi, Multi, Paginador, Th, abreviaEsp, baixarCsv } from "../components/ui";
 import { data, hojeISO, int, pct } from "../fmt";
 import { useApi } from "../hooks";
 
-type Aba = "visao" | "prontos" | "preparo" | "sem_inicio" | "exames" | "catalogo";
+type Aba = "visao" | "programacao" | "prontos" | "preparo" | "sem_inicio" | "exames" | "catalogo";
 
 export default function Sapc() {
   const { usuario } = useAuth();
@@ -17,15 +18,15 @@ export default function Sapc() {
   const [versao, setVersao] = useState(0);
   const opcoes = useApi<any>("/fila/opcoes");
   const podeMarcar = podeSapc(usuario?.perfil);
-  const abas: [Aba, string][] = [["visao", "Visão geral"], ["prontos", "Prontos para operar"], ["preparo", "Em preparo"],
+  const abas: [Aba, string][] = [["visao", "Visão geral"], ["programacao", "Programação"], ["prontos", "Prontos para operar"], ["preparo", "Em preparo"],
     ["sem_inicio", "Sem início"], ["exames", "Controle de exames"]];
   if (usuario?.perfil === "superadmin") abas.push(["catalogo", "Catálogo"]);
 
   return (
     <>
-      <Cabecalho titulo="SAPC" sub="Serviço de Acompanhamento de Pacientes Cirúrgicos: prontidão dos pacientes em fila (risco cirúrgico, exames e consultas pré-operatórias)." />
+      <Cabecalho titulo="SAPC" sub="Serviço de Acompanhamento de Pacientes Cirúrgicos: prontidão dos pacientes em fila, programação de internação e conferência com o e-SUS." />
       <Abas<Aba> abas={abas} ativa={aba} onChange={setAba} />
-      {aba !== "catalogo" && (
+      {aba !== "catalogo" && aba !== "programacao" && (
         <div className="filtros-linha">
           <Multi rotulo="Especialidade" opcoes={opcoes.dados?.especialidade ?? []} valor={especialidade} onChange={setEspecialidade} />
           {especialidade.length > 0 && <button className="link" onClick={() => setEspecialidade([])}>Limpar filtro</button>}
@@ -37,6 +38,7 @@ export default function Sapc() {
       )}
       {aba === "exames" && <ControleExames especialidade={especialidade} versao={versao} podeMarcar={podeMarcar} onAbrir={setFichaId} onMudou={() => setVersao((v) => v + 1)} />}
       {aba === "catalogo" && <Catalogo />}
+      {aba === "programacao" && <Programacao podeConferir={podeMarcar} />}
       <FichaSapc id={fichaId} onFechar={() => setFichaId(null)} podeMarcar={podeMarcar} onMudou={() => setVersao((v) => v + 1)} />
     </>
   );
