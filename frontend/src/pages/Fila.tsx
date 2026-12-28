@@ -260,16 +260,14 @@ export default function Fila() {
                   <span>Clique no título da coluna para ordenar</span>
                 </div>
                 <div className="tabela-rolagem">
-                  <table className="tabela lista-fila">
+                  <table className="tabela lista-fila lista-fila-compacta">
                     <thead><tr>
                       <Th campo="posicao" ordem={ordem} onClick={ordenarPor} info="Posição do paciente na fila do procedimento no SMSRio. Pacientes de procedimentos diferentes podem ter a mesma posição.">Posição</Th>
-                      <th>Paciente</th><th>CNS</th>
-                      <Th campo="idade" ordem={ordem} onClick={ordenarPor}>Idade</Th><th>Sexo</th>
+                      <Th campo="idade" ordem={ordem} onClick={ordenarPor} info="Nome, sexo e idade. Clique para ordenar pela idade.">Paciente</Th>
                       <Th campo="procedimento" ordem={ordem} onClick={ordenarPor}>Procedimento</Th>
                       <Th campo="especialidade" ordem={ordem} onClick={ordenarPor}>Especialidade</Th>
-                      <Th campo="entrada" ordem={ordem} onClick={ordenarPor}>Entrada</Th>
-                      <Th campo="espera" ordem={ordem} onClick={ordenarPor}>Espera</Th>
-                      <th>CID</th><th>Prioridade</th><th>Status</th>
+                      <Th campo="entrada" ordem={ordem} onClick={ordenarPor} info="Data de entrada na fila e dias de espera até hoje.">Entrada</Th>
+                      <th>Prioridade</th>
                       <th className="col-check" title="Risco cirúrgico (SAPC)">Risco</th>
                       <th className="col-check" title="Exames pré-operatórios (SAPC)">Exames PO</th>
                       <th className="col-check" title="Consultas pré-operatórias (SAPC)">Consultas PO</th>
@@ -282,22 +280,24 @@ export default function Fila() {
                         const n = pacientes.dados.por_ano[String(ano)] ?? 0;
                         return (
                           <Fragment key={p.id}>
-                            {novoBloco && <tr className="bloco-ano"><td colSpan={16}><b>{ano}</b> {int(n)} paciente{n === 1 ? "" : "s"} no bloco</td></tr>}
+                            {novoBloco && <tr className="bloco-ano"><td colSpan={10}><b>{ano}</b> {int(n)} paciente{n === 1 ? "" : "s"} no bloco</td></tr>}
                             <tr className={`linha-paciente ${ano <= pacientes.dados.ano_antigo ? "antiga" : ""} ${p.judicializada ? "judicial" : ""}`} onClick={() => setFichaId(p.id)} title="Abrir ficha do paciente">
-                              <td className="num">{p.ordem ?? "—"}</td>
-                              <td><b>{p.nome}</b>{p.judicializada && <Chip tom="perigo">Judicial</Chip>}</td>
-                              <td className="mono">{p.cns ?? "—"}</td>
-                              <td><span className="etiqueta">{p.idade ?? "—"} anos</span></td>
-                              <td><span className={`etiqueta sexo-${p.sexo?.[0] ?? "x"}`}>{p.sexo?.[0] === "M" ? "H" : p.sexo?.[0] === "F" ? "M" : "—"}</span></td>
-                              <td className="trunc" title={p.procedimento}>{p.procedimento}</td>
-                              <td className="sem-quebra" title={p.especialidade}>{abreviaEsp(p.especialidade)}</td>
-                              <td>{data(p.data_entrada)}</td>
-                              <td><Chip tom={p.espera_dias > 365 ? "perigo" : p.espera_dias > 180 ? "alerta" : "neutro"}>{int(p.espera_dias)} d</Chip></td>
-                              <td>{p.cid}</td>
-                              <td><Chip tom={tomPrioridade(p.prioridade)}>{p.prioridade ?? "—"}</Chip></td>
-                              <td className="sem-quebra">{p.situacao === "melhora_clinica" ? "Melhora clínica" : "Aguardando cirurgia"}</td>
+                              <td className="num col-pos" data-rotulo="Posição">{p.ordem ?? "—"}</td>
+                              <td className="col-paciente" data-rotulo="Paciente">
+                                <b className="nome-paciente" title={p.nome}>{p.nome}</b>
+                                <span className="sub-paciente">
+                                  <span className={`etiqueta sexo-${p.sexo?.[0] ?? "x"}`}>{p.sexo?.[0] === "M" ? "H" : p.sexo?.[0] === "F" ? "M" : "—"}</span>
+                                  <span>{p.idade ?? "—"} anos</span>
+                                  {p.judicializada && <Chip tom="perigo">Judicial</Chip>}
+                                  {p.situacao === "melhora_clinica" && <Chip tom="alerta">Melhora clínica</Chip>}
+                                </span>
+                              </td>
+                              <td className="trunc col-proc" data-rotulo="Procedimento" title={p.procedimento}>{p.procedimento}</td>
+                              <td className="sem-quebra col-esp" data-rotulo="Especialidade" title={p.especialidade}>{abreviaEsp(p.especialidade)}</td>
+                              <td className="col-entrada sem-quebra" data-rotulo="Entrada">{data(p.data_entrada)} <Chip tom={p.espera_dias > 365 ? "perigo" : p.espera_dias > 180 ? "alerta" : "neutro"}>{int(p.espera_dias)} d</Chip></td>
+                              <td className="col-prio" data-rotulo="Prioridade" title={p.prioridade ?? undefined}>{!p.prioridade || p.prioridade === "SEM INFORMAÇÃO" ? <span className="muted">—</span> : <Chip tom={tomPrioridade(p.prioridade)}>{p.prioridade}</Chip>}</td>
                               <ChecksSapc s={p.sapc} onAbrir={() => setSapcId(p.id)} />
-                              <td className="col-obs"><span className={`icone-obs ${p.observacoes ? "tem" : ""}`} title={p.observacoes ? `${p.observacoes} observação(ões)` : "Sem observações · abrir ficha"}>
+                              <td className="col-obs" data-rotulo="Obs."><span className={`icone-obs ${p.observacoes ? "tem" : ""}`} title={p.observacoes ? `${p.observacoes} observação(ões)` : "Sem observações · abrir ficha"}>
                                 <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 4h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
                                 {p.observacoes > 0 && <b>{p.observacoes}</b>}
                               </span></td>
@@ -305,7 +305,7 @@ export default function Fila() {
                           </Fragment>
                         );
                       })}
-                      {pacientes.dados.itens.length === 0 && <tr><td colSpan={16} className="vazio">Nenhum paciente com estes filtros.</td></tr>}
+                      {pacientes.dados.itens.length === 0 && <tr><td colSpan={10} className="vazio">Nenhum paciente com estes filtros.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -397,7 +397,7 @@ export default function Fila() {
                 <Card titulo="Listagem de saídas" subtitulo={`${int(sd.total)} pacientes saíram da fila de ${data(sd.inicio)} a ${data(sd.fim)} · clique na linha para abrir a ficha`}
                   acoes={<button onClick={exportarSaidas}>Exportar CSV</button>}>
                   <div className="tabela-rolagem">
-                    <table className="tabela lista-fila">
+                    <table className="tabela lista-fila lista-fila-compacta">
                       <thead><tr>
                         <th>Paciente</th><th>Sexo</th>
                         <Th campo="especialidade" ordem={saidaOrdem} onClick={ordenarSaidas}>Especialidade</Th>

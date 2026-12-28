@@ -653,3 +653,57 @@ tr.inativo td { opacity: .55; }
 .multi-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .multi-item:has(input:checked) { background: var(--verde-claro); }
 .multi-rodape { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--borda); margin-top: 6px; padding: 6px 4px 0; font-size: 12px; }
+
+/* Fila: lista Pacientes em fila compacta (checks SAPC sempre à vista) */
+.lista-fila-compacta td, .lista-fila-compacta th { padding-left: 8px; padding-right: 8px; }
+.lista-fila-compacta .col-paciente { min-width: 160px; max-width: 230px; }
+.lista-fila-compacta .nome-paciente { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
+.sub-paciente { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 3px; font-size: 12px; color: var(--texto-2); }
+.sub-paciente .etiqueta { padding: 1px 7px; font-size: 11px; }
+.sub-paciente .chip { font-size: 11px; padding: 1px 7px; }
+.lista-fila-compacta .col-proc { max-width: 215px; }
+.lista-fila-compacta .col-esp { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.lista-fila-compacta .col-entrada .chip { margin-left: 4px; }
+.lista-fila-compacta .col-check { width: 52px; padding-left: 4px; padding-right: 4px; }
+.lista-fila-compacta th.col-check { font-size: 11.5px; line-height: 1.2; white-space: normal; }
+@media (max-width: 1280px) { .lista-fila-compacta .col-proc { max-width: 170px; } }
+@media (max-width: 760px) {
+  .lista-fila-compacta { display: block; }
+  .lista-fila-compacta thead { display: none; }
+  .lista-fila-compacta tbody { display: block; }
+  .lista-fila-compacta tr.linha-paciente {
+    display: grid; grid-template-columns: auto 1fr 1fr 1fr auto; gap: 6px 10px; align-items: center;
+    padding: 12px 10px; border-bottom: 1px solid var(--borda);
+  }
+  .lista-fila-compacta tr.linha-paciente > td { display: block; padding: 0; border: 0; max-width: none; min-width: 0; background: transparent !important; box-shadow: none; position: static; text-align: left; }
+  .lista-fila-compacta tr.linha-paciente.judicial { box-shadow: inset 3px 0 0 var(--perigo); }
+  .lista-fila-compacta tr.linha-paciente.antiga { background: #fbf5e9; }
+  .lista-fila-compacta tr.linha-paciente > td.col-pos { grid-column: 1; grid-row: 1; align-self: start; font-weight: 700; color: var(--texto-2); }
+  .lista-fila-compacta .col-pos::before { content: "#"; }
+  .lista-fila-compacta tr.linha-paciente > td.col-paciente { grid-column: 2 / 5; grid-row: 1; }
+  .lista-fila-compacta tr.linha-paciente > td.col-obs { grid-column: 5; grid-row: 1; align-self: start; }
+  .lista-fila-compacta tr.linha-paciente > td.col-proc { grid-column: 2 / 6; grid-row: 2; white-space: normal; font-size: 13px; }
+  .lista-fila-compacta tr.linha-paciente > td.col-esp { grid-column: 2 / 4; grid-row: 3; font-size: 12px; color: var(--texto-2); }
+  .lista-fila-compacta tr.linha-paciente > td.col-prio { grid-column: 4 / 6; grid-row: 3; text-align: right; }
+  .lista-fila-compacta tr.linha-paciente > td.col-entrada { grid-column: 2 / 6; grid-row: 4; font-size: 12px; color: var(--texto-2); }
+  .lista-fila-compacta .col-entrada::before { content: "Entrada "; }
+  .lista-fila-compacta tr.linha-paciente > td.col-check { grid-row: 5; width: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--texto-2); white-space: nowrap; }
+  .lista-fila-compacta .col-check .check-sapc { flex: none; }
+  .lista-fila-compacta .col-check::after { content: attr(data-rotulo); }
+  .lista-fila-compacta tr.linha-paciente > td.col-check:nth-child(7) { grid-column: 2; }
+  .lista-fila-compacta tr.linha-paciente > td.col-check:nth-child(8) { grid-column: 3; }
+  .lista-fila-compacta tr.linha-paciente > td.col-check:nth-child(9) { grid-column: 4 / 6; }
+  .lista-fila-compacta tr.bloco-ano, .lista-fila-compacta tr.bloco-ano td { display: block; }
+}
+/* Checks SAPC e Obs. presos à direita: aparecem mesmo quando a tabela rola */
+@media (min-width: 761px) {
+  .lista-fila-compacta .col-entrada { white-space: normal; min-width: 92px; }
+  .lista-fila-compacta .col-entrada .chip { margin: 3px 0 0; display: inline-block; }
+  .lista-fila-compacta .col-obs { width: 44px; min-width: 44px; max-width: 44px; box-shadow: none; padding-left: 2px; padding-right: 2px; }
+  .lista-fila-compacta .col-check { position: sticky; z-index: 1; background: var(--superficie); width: 62px; min-width: 62px; max-width: 62px; }
+  .lista-fila-compacta thead th.col-check { background: #f6f8f7; z-index: 2; }
+  .lista-fila-compacta tr > .col-check:nth-last-child(2) { right: 44px; }
+  .lista-fila-compacta tr > .col-check:nth-last-child(3) { right: 106px; }
+  .lista-fila-compacta tr > .col-check:nth-last-child(4) { right: 168px; box-shadow: -6px 0 8px -6px rgba(31, 52, 46, .18); }
+  .lista-fila-compacta tr.antiga > td.col-check, .lista-fila-compacta tr.antiga > td.col-obs { background: #fbf5e9; }
+}
