@@ -218,6 +218,124 @@ def mes(mes: str | None = None, tipo: str | None = None, _: m.Usuario = Depends(
     }
 
 
+REALIZADAS = {"Realizada", "Atrasada"}
+
+
+def _cruzar_salas(db: Session, ps: list) -> tuple[dict[int, dict], tuple[date, date] | None]:
+    """Procura a cirurgia de cada programação no relatório de Salas Cirúrgicas, pelo prontuário,
+    da véspera da internação até 3 dias depois do mapa cirúrgico. Só vale dentro do período importado das salas."""
+    from sqlalchemy import func
+    lim = db.execute(select(func.min(m.Cirurgia.data), func.max(m.Cirurgia.data))).one()
+    if not lim[0] or not ps:
+        return {}, None
+    de = min(p.data_programada for p in ps) - timedelta(days=1)
+    ate = max((p.data_cirurgia or p.data_programada) for p in ps) + timedelta(days=JANELA_DEPOIS)
+    por_pront: dict[str, list] = defaultdict(list)
+    for c in db.execute(select(m.Cirurgia.data, m.Cirurgia.status, m.Cirurgia.prontuario, m.Cirurgia.justificativa_cancelamento)
+                        .where(m.Cirurgia.data.between(de, ate), m.Cirurgia.prontuario.is_not(None))):
+        k = "".join(ch for ch in c.prontuario if ch.isdigit()).lstrip("0")
+        if k:
+            por_pront[k].append(c)
+    out = {}
+    for p in ps:
+        ini, fim = p.data_programada - timedelta(days=1), (p.data_cirurgia or p.data_programada) + timedelta(days=JANELA_DEPOIS)
+        if fim < lim[0] or ini > lim[1] or not p.prontuario_chave:
+            continue
+        cs = [c for c in por_pront.get(p.prontuario_chave, []) if ini <= c.data <= fim]
+        feitas = [c for c in cs if c.status in REALIZADAS]
+        if feitas:
+            out[p.id] = {"situacao": "realizada", "data": min(c.data for c in feitas)}
+        elif any(c.status == "Cancelada" for c in cs):
+            just = next((c.justificativa_cancelamento for c in cs if c.status == "Cancelada" and c.justificativa_cancelamento), None)
+            out[p.id] = {"situacao": "cancelada", "justificativa": just}
+        elif cs:
+            out[p.id] = {"situacao": "agendada"}
+        else:
+            out[p.id] = {"situacao": "sem_registro"}
+    return out, (lim[0], lim[1])
+
+
+def _mediana(v: list[int]) -> float | None:
+    if not v:
+        return None
+    v = sorted(v)
+    n = len(v)
+    return float(v[n // 2]) if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+
+def _remarcadas(ps: list) -> set[int]:
+    """Programações que voltaram a ser programadas em data posterior (até 30 dias) ou marcadas com o motivo cirurgia remarcada."""
+    por = defaultdict(list)
+    for p in ps:
+        if p.prontuario_chave:
+            por[p.prontuario_chave].append(p)
+    out = {p.id for p in ps if p.motivo_nao_internacao == "Cirurgia remarcada"}
+    for lista in por.values():
+        lista.sort(key=lambda p: p.data_programada)
+        for a, b in zip(lista, lista[1:]):
+            if 0 < (b.data_programada - a.data_programada).days <= 30 and a.desfecho not in EFETIVOS:
+                out.add(a.id)
+    return out
+
+
+def _resumo(ps: list, salas: dict, remarc: set) -> dict:
+    validos = [p for p in ps if not p.cancelada]
+    fechados = [p for p in validos if p.desfecho in FECHADOS]
+    efet = [p for p in fechados if p.desfecho in EFETIVOS]
+    virt = sum(1 for p in efet if p.desfecho == D.LEITO_VIRTUAL.value)
+    comp = [p for p in validos if p.desfecho == D.INTERNOU.value and p.leito_programado and p.leito_real and not p.nao_necessita_leito]
+    esperas = [(p.data_programada - p.data_insercao_fila).days for p in validos if p.data_insercao_fila and p.data_insercao_fila <= p.data_programada]
+    cir = [salas[p.id]["situacao"] for p in efet if p.id in salas and p.tipo == m.ProgTipo.ELETIVA.value]
+    return {
+        "programados": len(ps), "canceladas": len(ps) - len(validos), "remarcadas": sum(1 for p in validos if p.id in remarc),
+        "fechados": len(fechados), "efetivados": len(efet),
+        "efetivacao": round(100 * len(efet) / len(fechados), 1) if fechados else None,
+        "leito_virtual": virt, "pct_virtual": round(100 * virt / len(efet), 1) if efet else None,
+        "nao_internou": len(fechados) - len(efet),
+        "leito_diferente": sum(1 for p in comp if p.leito_programado != p.leito_real), "leito_comparados": len(comp),
+        "espera_mediana": _mediana(esperas), "espera_n": len(esperas),
+        "cirurgia_realizada": cir.count("realizada"), "cirurgia_comparados": len(cir),
+        "pct_cirurgia": round(100 * cir.count("realizada") / len(cir), 1) if cir else None,
+    }
+
+
+@router.get("/indicadores")
+def indicadores(de: str | None = None, ate: str | None = None, tipo: str | None = None,
+                _: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
+    """Indicadores da programação num intervalo de meses (YYYY-MM a YYYY-MM), com a evolução mês a mês."""
+    ini = _mes(de)[0] if de else _mes(None)[0].replace(month=1)
+    fim = _mes(ate)[1] if ate else _mes(None)[1]
+    if fim < ini:
+        raise HTTPException(422, "O mês final deve ser depois do inicial.")
+    ps = list(_consulta(db, ini, fim, tipo))
+    salas, periodo_salas = _cruzar_salas(db, [p for p in ps if not p.cancelada])
+    remarc = _remarcadas(ps)
+    meses = defaultdict(list)
+    for p in ps:
+        meses[p.data_programada.strftime("%Y-%m")].append(p)
+
+    def grupo(chave) -> list[dict]:
+        g = defaultdict(list)
+        for p in ps:
+            g[chave(p) or "Sem informação"].append(p)
+        return sorted(({"grupo": k, **_resumo(v, salas, remarc)} for k, v in g.items()), key=lambda x: -x["programados"])
+
+    validos = [p for p in ps if not p.cancelada]
+    efet_elet = [p for p in validos if p.desfecho in EFETIVOS and p.tipo == m.ProgTipo.ELETIVA.value and p.id in salas]
+    just = Counter((salas[p.id].get("justificativa") or "Sem justificativa") for p in validos if salas.get(p.id, {}).get("situacao") == "cancelada")
+    return {
+        "inicio": ini, "fim": fim, **_resumo(ps, salas, remarc),
+        "mensal": [{"mes": k, **_resumo(v, salas, remarc)} for k, v in sorted(meses.items())],
+        "por_clinica": grupo(lambda p: p.clinica), "por_regulacao": grupo(lambda p: p.regulacao),
+        "por_tipo": grupo(lambda p: ROTULO_TIPO.get(p.tipo, p.tipo)),
+        "motivos": [{"motivo": k, "pacientes": v} for k, v in Counter(p.motivo_nao_internacao for p in validos
+                                                                     if p.desfecho == D.NAO_INTERNOU.value and p.motivo_nao_internacao).most_common()],
+        "sem_motivo": sum(1 for p in validos if p.desfecho == D.NAO_INTERNOU.value and not p.motivo_nao_internacao),
+        "salas": {"periodo": periodo_salas, "situacao": dict(Counter(salas[p.id]["situacao"] for p in efet_elet)),
+                  "cancelamentos": [{"justificativa": k, "pacientes": v} for k, v in just.most_common(10)]},
+    }
+
+
 @router.get("/conferir")
 def a_conferir(mes: str | None = None, pendencia: str | None = None, u: m.Usuario = Depends(usuario_atual),
                db: Session = Depends(get_db)):

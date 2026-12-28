@@ -4,9 +4,10 @@ import { api } from "../api";
 import { data, dataHora, hojeISO, int, pct } from "../fmt";
 import { useApi } from "../hooks";
 import { CheckSapc, GRUPOS_SAPC } from "./Sapc";
-import { Abas, Barras, Card, Chip, Detalhe, Estado, Gaveta, Kpi } from "./ui";
+import { Abas, Barras, Card, Chip, Detalhe, Estado, Gaveta, Kpi, baixarCsv } from "./ui";
+import { GraficoBarras, GraficoLinha } from "./graficos";
 
-type Sub = "dia" | "conferir" | "mes";
+type Sub = "dia" | "conferir" | "mes" | "indicadores";
 
 export const ROTULO_DESFECHO: Record<string, string> = {
   aguardando: "Aguardando", sem_esus: "Sem e-SUS do dia", internou: "Internou", leito_virtual: "Leito virtual",
@@ -54,11 +55,12 @@ export function Programacao({ podeConferir }: { podeConferir: boolean }) {
   return (
     <>
       <div className="prog-topo">
-        <Abas<Sub> abas={[["dia", "Programação do dia"], ["conferir", "A conferir"], ["mes", "Resumo do mês"]]} ativa={sub} onChange={setSub} />
+        <Abas<Sub> abas={[["dia", "Programação do dia"], ["conferir", "A conferir"], ["mes", "Resumo do mês"], ["indicadores", "Indicadores"]]} ativa={sub} onChange={setSub} />
         <Importar podeImportar={podeConferir} meta={meta.dados} onImportou={mudou} />
       </div>
       {sub === "dia" && dia && <Dia dia={dia} setDia={setDia} versao={versao} onAbrir={setAbertoId} podeEditar={podeConferir} onNovo={() => setForm({ data: dia })} />}
       {sub === "conferir" && <AConferir mes={mesSel} setMes={setMesSel} versao={versao} onAbrir={setAbertoId} />}
+      {sub === "indicadores" && <Indicadores versao={versao} />}
       {sub === "mes" && <ResumoMes mes={mesSel} setMes={setMesSel} versao={versao} irConferir={() => setSub("conferir")} />}
       <GavetaConferencia item={abertoId} podeConferir={podeConferir} motivos={meta.dados?.motivos ?? []}
         onFechar={() => setAbertoId(null)} onSalvou={(x) => { setAbertoId(x); mudou(); }}
@@ -611,5 +613,112 @@ function FormProgramacao({ inicial, onFechar, onSalvou }: { inicial: { item?: an
       {erro && <div className="aviso aviso-erro">{erro}</div>}
       <button className="primario" onClick={salvar} disabled={salvando || !f.data_programada}>{salvando ? "Salvando…" : editando ? "Salvar alterações" : "Programar"}</button>
     </Gaveta>
+  );
+}
+
+const MES_ROT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const rotMes = (m: string) => `${MES_ROT[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`;
+const ROTULO_SALAS: Record<string, string> = {
+  realizada: "Cirurgia realizada", cancelada: "Cancelada no centro cirúrgico", agendada: "Só agendada, sem realização", sem_registro: "Sem registro nas salas",
+};
+const diasTxt = (v: number | null) => (v == null ? "—" : `${int(v)} dias`);
+
+/** Indicadores da programação num período de meses, com evolução mensal e cruzamento com as Salas Cirúrgicas. */
+function Indicadores({ versao }: { versao: number }) {
+  const hoje = hojeISO().slice(0, 7);
+  const [de, setDe] = useState(`${hoje.slice(0, 4)}-01`);
+  const [ate, setAte] = useState(hoje);
+  const [tipo, setTipo] = useState("");
+  const r = useApi<any>("/sapc/programacao/indicadores", { de, ate, tipo: tipo || undefined, v: versao });
+  const d = r.dados;
+  const mensal = (d?.mensal ?? []).map((x: any) => ({ ...x, rotulo: rotMes(x.mes) }));
+  const sal = d?.salas;
+  const totalSalas = Object.values<number>(sal?.situacao ?? {}).reduce((a, b) => a + b, 0);
+  return (
+    <>
+      <div className="filtros-linha">
+        <label className="campo"><span>De</span><input type="month" value={de} onChange={(e) => e.target.value && setDe(e.target.value)} /></label>
+        <label className="campo"><span>Até</span><input type="month" value={ate} onChange={(e) => e.target.value && setAte(e.target.value)} /></label>
+        <div className="prog-tipos">
+          {TIPOS.map(([k, rot]) => <button key={k} className={`pilula ${tipo === k ? "ativa" : ""}`} onClick={() => setTipo(k)}>{rot}</button>)}
+        </div>
+      </div>
+      <Estado carregando={r.carregando && !d} erro={r.erro} vazio={d && d.programados === 0}>
+        {d && d.programados > 0 && (
+          <>
+            <div className="grade-kpi prog-kpis">
+              <Kpi tom="hero" rotulo="Efetivação da programação" valor={pct(d.efetivacao)} detalhe={`${int(d.efetivados)} de ${int(d.fechados)} programados com desfecho`}
+                info="Internou ou leito virtual, dividido pelos programados com desfecho fechado (sem cancelados e sem os que aguardam o e-SUS)." />
+              <Kpi tom="info" rotulo="Em leito virtual" valor={pct(d.pct_virtual)} detalhe={`${int(d.leito_virtual)} das internações efetivadas`} />
+              <Kpi tom={d.pct_cirurgia != null && d.pct_cirurgia < 80 ? "alerta" : "ok"} rotulo="Cirurgia realizada" valor={pct(d.pct_cirurgia)}
+                detalhe={`${int(d.cirurgia_realizada)} de ${int(d.cirurgia_comparados)} eletivas que internaram`}
+                info="Eletivas que internaram e aparecem como cirurgia realizada (ou atrasada) nas Salas Cirúrgicas, pelo prontuário, da véspera da internação até 3 dias depois do mapa cirúrgico. Conta só o período já importado das salas." />
+              <Kpi tom="perigo" rotulo="Leito diferente do reservado" valor={d.leito_comparados ? pct((100 * d.leito_diferente) / d.leito_comparados) : "—"}
+                detalhe={`${int(d.leito_diferente)} de ${int(d.leito_comparados)} internações com leito reservado`} />
+              <Kpi rotulo="Canceladas e remarcadas" valor={int(d.canceladas + d.remarcadas)} detalhe={`${int(d.canceladas)} canceladas · ${int(d.remarcadas)} remarcadas`}
+                info="Remarcada: programação que não internou e o mesmo paciente foi programado de novo até 30 dias depois, ou com o motivo cirurgia remarcada." />
+              <Kpi rotulo="Da inserção na fila à programação" valor={diasTxt(d.espera_mediana)} detalhe={`Mediana de ${int(d.espera_n)} pacientes`}
+                info="Dias entre a data de inserção na fila e a data programada da internação. A mediana é o valor do meio: metade esperou menos que isso." />
+            </div>
+            <div className="grade-2">
+              <Card titulo="Evolução mensal" subtitulo={mensal.length < 2 ? "Com o histórico de janeiro a novembro importado, a evolução aparece aqui." : "Percentuais por mês da internação programada"}>
+                <GraficoLinha dados={mensal} x="rotulo" rotulos={mensal.length <= 12} dominioY={[0, 100]}
+                  series={[{ chave: "efetivacao", nome: "Efetivação %" }, { chave: "pct_virtual", nome: "Leito virtual %" }, { chave: "pct_cirurgia", nome: "Cirurgia realizada %" }]} />
+              </Card>
+              <Card titulo="Programados por mês" subtitulo="Efetivados, não internados, cancelados e remarcados">
+                <GraficoBarras dados={mensal.map((x: any) => ({ ...x, outros: Math.max(0, x.programados - x.efetivados - x.nao_internou - x.canceladas) }))} x="rotulo" empilhado rotulos={mensal.length <= 6}
+                  series={[{ chave: "efetivados", nome: "Efetivados" }, { chave: "nao_internou", nome: "Não internou", cor: "#B0453A" },
+                    { chave: "canceladas", nome: "Canceladas", cor: "#9AA5A1" }, { chave: "outros", nome: "Aguardando", cor: "#C79A4B" }]} />
+              </Card>
+            </div>
+            <Card titulo="Por clínica" acoes={<button onClick={() => baixarCsv("indicadores-programacao-clinica", d.por_clinica)}>Baixar CSV</button>}>
+              <TabelaIndicadores titulo="Clínica" linhas={d.por_clinica} />
+            </Card>
+            <Card titulo="Por regulação"><TabelaIndicadores titulo="Regulação" linhas={d.por_regulacao} /></Card>
+            <div className="grade-2">
+              <Card titulo="Eletivas que internaram, nas Salas Cirúrgicas"
+                subtitulo={sal?.periodo ? `Salas importadas de ${data(sal.periodo[0])} a ${data(sal.periodo[1])}` : "Importe o relatório de salas cirúrgicas para ver este cruzamento"}>
+                {totalSalas > 0 ? (
+                  <Barras itens={Object.entries<number>(sal.situacao).sort((a, b) => b[1] - a[1])
+                    .map(([k, v]) => ({ rotulo: ROTULO_SALAS[k] ?? k, valor: v, tom: k === "realizada" ? "ok" : k === "cancelada" ? "perigo" : "alerta" }))} />
+                ) : <p className="muted">Sem programações dentro do período das salas.</p>}
+                {sal?.cancelamentos?.length > 0 && (
+                  <>
+                    <h4 className="sub-card">Justificativas de cancelamento no centro cirúrgico</h4>
+                    <Barras itens={sal.cancelamentos.map((c: any) => ({ rotulo: c.justificativa, valor: c.pacientes, tom: "perigo" }))} />
+                  </>
+                )}
+              </Card>
+              <Card titulo="Motivos de não internação" subtitulo={d.sem_motivo ? `${int(d.sem_motivo)} não internações ainda sem motivo registrado` : "Registrados na conferência"}>
+                {d.motivos.length ? <Barras itens={d.motivos.map((x: any) => ({ rotulo: x.motivo, valor: x.pacientes, tom: "alerta" }))} />
+                  : <p className="muted">Nenhum motivo registrado ainda.</p>}
+              </Card>
+            </div>
+          </>
+        )}
+      </Estado>
+    </>
+  );
+}
+
+function TabelaIndicadores({ linhas, titulo }: { linhas: any[]; titulo: string }) {
+  const barra = (v: number | null) => <span className="sem-quebra"><span className="barra-pct"><span style={{ width: `${v ?? 0}%` }} /></span> {pct(v)}</span>;
+  return (
+    <div className="tabela-rolagem">
+      <table className="tabela">
+        <thead><tr><th>{titulo}</th><th className="num">Programados</th><th>Efetivação</th><th className="num">Leito virtual</th><th className="num">Leito diferente</th>
+          <th className="num">Canceladas</th><th className="num">Remarcadas</th><th>Cirurgia realizada</th><th className="num">Fila → programação</th></tr></thead>
+        <tbody>
+          {linhas.map((l) => (
+            <tr key={l.grupo}>
+              <td>{l.grupo}</td><td className="num">{int(l.programados)}</td><td>{barra(l.efetivacao)}</td>
+              <td className="num">{pct(l.pct_virtual)}</td><td className="num">{l.leito_comparados ? `${int(l.leito_diferente)} de ${int(l.leito_comparados)}` : "—"}</td>
+              <td className="num">{int(l.canceladas)}</td><td className="num">{int(l.remarcadas)}</td>
+              <td>{l.cirurgia_comparados ? barra(l.pct_cirurgia) : "—"}</td><td className="num">{diasTxt(l.espera_mediana)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
