@@ -144,17 +144,33 @@ def dia(data: date | None = None, tipo: str | None = None, u: m.Usuario = Depend
         for o in db.scalars(select(m.ProgramacaoInternacao).where(m.ProgramacaoInternacao.prontuario_chave.in_(chaves),
                                                                    m.ProgramacaoInternacao.data_programada != d)):
             outros[o.prontuario_chave].append(o.data_programada)
+    ref_censo, censo = _censo(db)
+    uso_leito = Counter(p.leito_programado for p in todos if p.leito_programado and not p.cancelada)
     out = []
     for p in itens:
         x = _out(p, ident, st.get(p.fila_id) if p.fila_id else None)
         x["outras_datas"] = sorted(outros.get(p.prontuario_chave, []))
+        alertas = []
+        if p.leito_programado and not p.cancelada:
+            if uso_leito[p.leito_programado] > 1:
+                alertas.append("leito_repetido")
+            c = censo.get(p.leito_programado)
+            if c and p.desfecho_auto == D.AGUARDANDO.value:
+                st_c = norm(c["status"])
+                if st_c.startswith("IMPED") or st_c.startswith("BLOQ"):
+                    alertas.append("leito_impedido")
+                elif st_c.startswith("OCUP"):
+                    alertas.append("leito_ocupado")
+        if p.fila_id and x["sapc"] and x["sapc"].get("classe") != "pronto" and p.desfecho_auto == D.AGUARDANDO.value:
+            alertas.append("sapc_incompleto")
+        x["alertas"] = alertas
         out.append(x)
     quant = Counter((_perfil_base(p), "Feminino" if norm(p.sexo).startswith("F") else "Masculino" if norm(p.sexo).startswith("M") else "Sem sexo")
                     for p in itens if not p.cancelada)
     de, ate = d.replace(day=1), fim_do_mes(d.year, d.month)
     dias = Counter(p.data_programada for p in _consulta(db, de, ate, tipo))
     return {
-        "data": d, "itens": out,
+        "data": d, "itens": out, "censo_referencia": ref_censo,
         "por_tipo": dict(Counter(p.tipo for p in todos)),
         "quantitativo": [{"perfil": k[0], "sexo": k[1], "pacientes": v} for k, v in sorted(quant.items())],
         "desfechos": dict(Counter(p.desfecho for p in itens)),
@@ -251,3 +267,221 @@ def reconferir(_: m.Usuario = Depends(conferente), db: Session = Depends(get_db)
     c = conferir(db)
     db.commit()
     return dict(c)
+
+
+# ------------------------------------------------------------------ fase 2b: cadastro, remarcação e cancelamento
+
+CAMPOS = ["data_programada", "data_cirurgia", "tipo", "perfil", "regulacao", "prontuario", "nome", "idade", "sexo", "clinica",
+          "medico", "procedimento", "posicao_fila", "data_insercao_fila", "provavel_alta", "leito_programado",
+          "nao_necessita_leito", "observacao", "fila_id"]
+PERFIS_PROG = ["ADULTO", "ADULTO FEMININA", "ADULTO MASCULINA", "PED", "PED FEMININA", "PED MASCULINA"]
+REGULACOES = ["SISREG", "SER", "TRATAMENTO CLÍNICO", "EMERGÊNCIA", "SEM INFORMAÇÃO"]
+
+
+class ProgSalvar(BaseModel):
+    data_programada: date
+    data_cirurgia: date | None = None
+    tipo: str | None = None
+    perfil: str | None = Field(None, max_length=30)
+    regulacao: str | None = Field(None, max_length=30)
+    prontuario: str | None = Field(None, max_length=20)
+    nome: str | None = Field(None, max_length=200)
+    idade: str | None = Field(None, max_length=20)
+    sexo: str | None = Field(None, max_length=10)
+    clinica: str | None = Field(None, max_length=80)
+    medico: str | None = Field(None, max_length=120)
+    procedimento: str | None = Field(None, max_length=300)
+    posicao_fila: int | None = None
+    data_insercao_fila: date | None = None
+    provavel_alta: date | None = None
+    leito_programado: str | None = Field(None, max_length=10)
+    nao_necessita_leito: bool = False
+    observacao: str | None = Field(None, max_length=500)
+    fila_id: int | None = None
+
+
+def _aplicar(db: Session, p: m.ProgramacaoInternacao, d: ProgSalvar) -> None:
+    from ..importers.programacao import chave_prontuario, normalizar_leito, normalizar_regulacao, tipo_por_regulacao
+
+    v = d.model_dump()
+    f = db.get(m.FilaCirurgica, d.fila_id) if d.fila_id else None
+    if d.fila_id and not f:
+        raise HTTPException(422, "Solicitação da fila não encontrada.")
+    if f:  # o que não foi preenchido vem da fila
+        hoje = date.today()
+        idade = (hoje.year - f.data_nascimento.year - ((hoje.month, hoje.day) < (f.data_nascimento.month, f.data_nascimento.day))) if f.data_nascimento else None
+        padrao = dict(prontuario=f.prontuario, nome=f.nome, sexo=(f.sexo or "")[:1] or None, clinica=f.especialidade,
+                      procedimento=f.procedimento, posicao_fila=f.ordem_fila, data_insercao_fila=f.data_entrada,
+                      medico=f.medico_solicitante, regulacao=f.regulacao, idade=f"{idade} anos" if idade is not None else None)
+        for k, val in padrao.items():
+            if not v.get(k) and val:
+                v[k] = val if not isinstance(val, str) else val[:{"nome": 200, "procedimento": 300, "clinica": 80, "medico": 120}.get(k, 30)]
+    for k in ("perfil", "prontuario", "nome", "idade", "sexo", "clinica", "medico", "procedimento", "observacao", "leito_programado"):
+        if isinstance(v.get(k), str):
+            v[k] = v[k].strip() or None
+    if not v.get("prontuario") and not v.get("nome"):
+        raise HTTPException(422, "Informe o prontuário ou o nome do paciente.")
+    v["regulacao"] = normalizar_regulacao(v.get("regulacao"))
+    v["tipo"] = v.get("tipo") if v.get("tipo") in ROTULO_TIPO else tipo_por_regulacao(v["regulacao"])
+    if v["nao_necessita_leito"]:
+        v["leito_programado"] = None
+    elif v.get("leito_programado"):
+        lt = normalizar_leito(v["leito_programado"])
+        if not lt:
+            raise HTTPException(422, "Leito no formato enfermaria/leito, por exemplo 222/01.")
+        v["leito_programado"] = lt
+    for k in CAMPOS:
+        setattr(p, k, v.get(k))
+    p.prontuario_chave = chave_prontuario(p.prontuario)
+    p.leito_texto = "***" if p.nao_necessita_leito else p.leito_programado
+
+
+def _registrar(db: Session, u: m.Usuario, acao: str, p: m.ProgramacaoInternacao, detalhe: dict | None = None) -> None:
+    db.add(m.Auditoria(usuario_id=u.id, acao=acao, entidade="programacao_internacao", entidade_id=str(p.id), detalhes=detalhe or {}))
+
+
+def _repetido(db: Session, p: m.ProgramacaoInternacao) -> None:
+    P = m.ProgramacaoInternacao
+    if p.prontuario_chave:
+        mesmo = P.prontuario_chave == p.prontuario_chave
+    elif p.fila_id:
+        mesmo = P.fila_id == p.fila_id
+    else:
+        return
+    q = select(P.id).where(P.data_programada == p.data_programada, mesmo, P.cancelada.is_(False))
+    if p.id:
+        q = q.where(m.ProgramacaoInternacao.id != p.id)
+    if db.scalars(q.limit(1)).first():
+        raise HTTPException(409, "Este paciente já está programado nesse dia.")
+
+
+@router.get("/opcoes")
+def opcoes(_: m.Usuario = Depends(usuario_atual)):
+    return {"perfis": PERFIS_PROG, "regulacoes": REGULACOES, "tipos": ROTULO_TIPO}
+
+
+@router.get("/buscar-fila")
+def buscar_fila(q: str = Query(..., min_length=3), u: m.Usuario = Depends(conferente), db: Session = Depends(get_db)):
+    from .sapc import _fila_atual
+
+    itens = sorted(_fila_atual(db, date.today(), busca=q), key=lambda f: (f.data_entrada or date.min))[:30]
+    st = status_fila(db, [f.id for f in itens])
+    return {"itens": [{"id": f.id, "nome": f.nome, "prontuario": f.prontuario, "cns": f.cns, "procedimento": f.procedimento,
+                       "especialidade": f.especialidade, "data_entrada": f.data_entrada, "posicao": f.ordem_fila,
+                       "regulacao": f.regulacao, "sapc": st.get(f.id)} for f in itens]}
+
+
+@router.post("", status_code=201)
+def criar(d: ProgSalvar, u: m.Usuario = Depends(conferente), db: Session = Depends(get_db)):
+    p = m.ProgramacaoInternacao(origem="sistema")
+    _aplicar(db, p, d)
+    _repetido(db, p)
+    db.add(p)
+    db.flush()
+    conferir(db)
+    _registrar(db, u, "programacao_criada", p, {"data": str(p.data_programada)})
+    db.commit()
+    db.refresh(p)
+    return _out(p, True)
+
+
+@router.put("/{pid}")
+def editar(pid: int, d: ProgSalvar, u: m.Usuario = Depends(conferente), db: Session = Depends(get_db)):
+    p = db.get(m.ProgramacaoInternacao, pid)
+    if not p:
+        raise HTTPException(404, "Programação não encontrada.")
+    antes = {k: str(getattr(p, k)) for k in CAMPOS if getattr(p, k) is not None}
+    _aplicar(db, p, d)
+    _repetido(db, p)
+    p.origem = "sistema"  # editada no sistema: o reenvio da planilha não sobrescreve
+    db.flush()
+    conferir(db)
+    _registrar(db, u, "programacao_editada", p, {"antes": antes})
+    db.commit()
+    db.refresh(p)
+    return _out(p, True)
+
+
+class Remarcar(BaseModel):
+    nova_data: date
+    motivo: str | None = Field(None, max_length=200)
+
+
+@router.post("/{pid}/remarcar", status_code=201)
+def remarcar(pid: int, d: Remarcar, u: m.Usuario = Depends(conferente), db: Session = Depends(get_db)):
+    p = db.get(m.ProgramacaoInternacao, pid)
+    if not p:
+        raise HTTPException(404, "Programação não encontrada.")
+    if d.nova_data == p.data_programada:
+        raise HTTPException(422, "Escolha outra data.")
+    novo = m.ProgramacaoInternacao(origem="sistema", observacao=f"Remarcado de {p.data_programada:%d/%m/%Y}" + (f": {d.motivo}" if d.motivo else ""))
+    for k in CAMPOS:
+        if k not in ("data_programada", "observacao"):
+            setattr(novo, k, getattr(p, k))
+    novo.data_programada, novo.prontuario_chave, novo.leito_texto = d.nova_data, p.prontuario_chave, p.leito_texto
+    if p.data_cirurgia:
+        novo.data_cirurgia = p.data_cirurgia + (d.nova_data - p.data_programada)
+    _repetido(db, novo)
+    if p.desfecho_auto not in EFETIVOS:
+        p.desfecho_manual, p.motivo_nao_internacao = D.NAO_INTERNOU.value, "Cirurgia remarcada"
+    p.obs_conferencia = ((p.obs_conferencia + " · ") if p.obs_conferencia else "") + f"Remarcado para {d.nova_data:%d/%m/%Y}"
+    p.origem = "sistema"
+    db.add(novo)
+    db.flush()
+    conferir(db)
+    _registrar(db, u, "programacao_remarcada", p, {"de": str(p.data_programada), "para": str(d.nova_data), "nova_id": novo.id})
+    db.commit()
+    db.refresh(novo)
+    return _out(novo, True)
+
+
+class Cancelar(BaseModel):
+    motivo: str = Field(..., min_length=3, max_length=200)
+    desfazer: bool = False
+
+
+@router.post("/{pid}/cancelar")
+def cancelar(pid: int, d: Cancelar, u: m.Usuario = Depends(conferente), db: Session = Depends(get_db)):
+    p = db.get(m.ProgramacaoInternacao, pid)
+    if not p:
+        raise HTTPException(404, "Programação não encontrada.")
+    p.cancelada = not d.desfazer
+    nota = ("Cancelamento desfeito: " if d.desfazer else "Cancelada: ") + d.motivo.strip()
+    p.observacao = (((p.observacao or "") + " · ") if p.observacao else "") + nota
+    p.observacao = p.observacao[-500:]
+    p.origem = "sistema"
+    _registrar(db, u, "programacao_cancelada" if p.cancelada else "programacao_reativada", p, {"motivo": d.motivo})
+    db.commit()
+    db.refresh(p)
+    return _out(p, True)
+
+
+@router.delete("/{pid}", status_code=204)
+def excluir(pid: int, u: m.Usuario = Depends(conferente), db: Session = Depends(get_db)):
+    p = db.get(m.ProgramacaoInternacao, pid)
+    if not p:
+        raise HTTPException(404, "Programação não encontrada.")
+    if p.origem != "sistema" or p.conferido_em:
+        raise HTTPException(409, "Só dá para excluir programação criada no sistema e ainda não conferida. Use Cancelar.")
+    _registrar(db, u, "programacao_excluida", p, {"data": str(p.data_programada), "prontuario": p.prontuario})
+    db.delete(p)
+    db.commit()
+
+
+@router.get("/leitos")
+def leitos(_: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
+    """Situação dos leitos hospitalares no último censo (para escolher e checar o leito reservado)."""
+    return {"referencia": _censo(db)[0], "leitos": [{"leito": k, **v} for k, v in sorted(_censo(db)[1].items())]}
+
+
+def _censo(db: Session) -> tuple[datetime | None, dict[str, dict]]:
+    imp = db.scalars(select(m.Importacao).where(m.Importacao.tipo == "leitos_hospitalar", m.Importacao.status == "concluida")
+                     .order_by(m.Importacao.referencia.desc().nulls_last(), m.Importacao.id.desc()).limit(1)).first()
+    if not imp:
+        return None, {}
+    out = {}
+    for c, lt in db.execute(select(m.CensoLeito, m.Leito).join(m.Leito, m.Leito.id == m.CensoLeito.leito_id)
+                            .where(m.CensoLeito.importacao_id == imp.id)):
+        out[f"{lt.enfermaria_num}/{str(lt.leito).zfill(2)}"] = {"status": c.status, "setor": lt.setor,
+                                                               "motivo": c.motivo_impedimento}
+    return imp.referencia, out

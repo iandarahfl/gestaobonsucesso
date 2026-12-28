@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api";
 import { data, dataHora, hojeISO, int, pct } from "../fmt";
 import { useApi } from "../hooks";
@@ -18,6 +19,11 @@ const ROTULO_PEND: Record<string, string> = {
   diverge_controle: "Sistema e controle discordam", leito_diferente: "Outro leito", fora_programacao: "Fora da programação",
   sem_motivo: "Sem motivo", documentos: "Documento pendente",
 };
+const ROTULO_ALERTA: Record<string, string> = {
+  leito_repetido: "Leito repetido no dia", leito_ocupado: "Leito ocupado no censo", leito_impedido: "Leito impedido no censo",
+  sapc_incompleto: "Prontidão SAPC incompleta",
+};
+const AVISO_SMS = "O LEITO DEVERÁ SER CEDIDO NA PLATAFORMA SMS RIO E DEVIDAMENTE REGULADO (PISCANDO NO SISTEMA)";
 const TIPOS: [string, string][] = [["", "Todos"], ["eletiva", "Eletivas"], ["tratamento_clinico", "Tratamento clínico"], ["emergencia", "Emergência"]];
 
 const somaDias = (iso: string, n: number) => {
@@ -32,6 +38,7 @@ export function Programacao({ podeConferir }: { podeConferir: boolean }) {
   const [dia, setDia] = useState<string | null>(null);
   const [mesSel, setMesSel] = useState(hojeISO().slice(0, 7));
   const [abertoId, setAbertoId] = useState<any | null>(null);
+  const [form, setForm] = useState<{ item?: any; data?: string } | null>(null);
   const [versao, setVersao] = useState(0);
   const meta = useApi<any>("/sapc/programacao/meta", { v: versao });
 
@@ -50,11 +57,14 @@ export function Programacao({ podeConferir }: { podeConferir: boolean }) {
         <Abas<Sub> abas={[["dia", "Programação do dia"], ["conferir", "A conferir"], ["mes", "Resumo do mês"]]} ativa={sub} onChange={setSub} />
         <Importar podeImportar={podeConferir} meta={meta.dados} onImportou={mudou} />
       </div>
-      {sub === "dia" && dia && <Dia dia={dia} setDia={setDia} versao={versao} onAbrir={setAbertoId} />}
+      {sub === "dia" && dia && <Dia dia={dia} setDia={setDia} versao={versao} onAbrir={setAbertoId} podeEditar={podeConferir} onNovo={() => setForm({ data: dia })} />}
       {sub === "conferir" && <AConferir mes={mesSel} setMes={setMesSel} versao={versao} onAbrir={setAbertoId} />}
       {sub === "mes" && <ResumoMes mes={mesSel} setMes={setMesSel} versao={versao} irConferir={() => setSub("conferir")} />}
       <GavetaConferencia item={abertoId} podeConferir={podeConferir} motivos={meta.dados?.motivos ?? []}
-        onFechar={() => setAbertoId(null)} onSalvou={(x) => { setAbertoId(x); mudou(); }} />
+        onFechar={() => setAbertoId(null)} onSalvou={(x) => { setAbertoId(x); mudou(); }}
+        onEditar={(x) => { setAbertoId(null); setForm({ item: x }); }} onMudou={(x) => { setAbertoId(x); mudou(); }} />
+      {form && <FormProgramacao inicial={form} onFechar={() => setForm(null)}
+        onSalvou={(x) => { setForm(null); mudou(); if (x?.data_programada) setDia(x.data_programada); setSub("dia"); setAbertoId(x); }} />}
     </>
   );
 }
@@ -104,7 +114,10 @@ function Importar({ podeImportar, meta, onImportou }: { podeImportar: boolean; m
   );
 }
 
-function Dia({ dia, setDia, versao, onAbrir }: { dia: string; setDia: (d: string) => void; versao: number; onAbrir: (x: any) => void }) {
+function Dia({ dia, setDia, versao, onAbrir, podeEditar, onNovo }: {
+  dia: string; setDia: (d: string) => void; versao: number; onAbrir: (x: any) => void; podeEditar: boolean; onNovo: () => void;
+}) {
+  const [impressao, setImpressao] = useState<null | "folha" | "documentos">(null);
   const [tipo, setTipo] = useState("");
   const r = useApi<any>("/sapc/programacao/dia", { data: dia, tipo: tipo || undefined, v: versao });
   const d = r.dados;
@@ -116,10 +129,13 @@ function Dia({ dia, setDia, versao, onAbrir }: { dia: string; setDia: (d: string
   return (
     <>
       <div className="filtros-linha prog-dia-nav">
-        <button onClick={() => setDia(anterior ?? somaDias(dia, -1))} title="Dia programado anterior">‹</button>
+        <button className="seta-dia" onClick={() => setDia(anterior ?? somaDias(dia, -1))} title="Dia programado anterior">‹</button>
         <input type="date" value={dia} onChange={(e) => e.target.value && setDia(e.target.value)} />
-        <button onClick={() => setDia(proximo ?? somaDias(dia, 1))} title="Próximo dia programado">›</button>
+        <button className="seta-dia" onClick={() => setDia(proximo ?? somaDias(dia, 1))} title="Próximo dia programado">›</button>
         <button className="link" onClick={() => setDia(hojeISO())}>Hoje</button>
+        {podeEditar && <button className="primario" onClick={onNovo}>+ Programar paciente</button>}
+        {d && d.itens.length > 0 && <button onClick={() => setImpressao("folha")}>Imprimir folha do dia</button>}
+        {d && d.itens.length > 0 && <button onClick={() => setImpressao("documentos")}>Documentos de internação</button>}
         <div className="prog-tipos">
           {TIPOS.map(([k, rot]) => (
             <button key={k} className={`pilula ${tipo === k ? "ativa" : ""}`} onClick={() => setTipo(k)}>
@@ -162,6 +178,7 @@ function Dia({ dia, setDia, versao, onAbrir }: { dia: string; setDia: (d: string
                         <td><Chip tom={TOM_DESFECHO[x.desfecho]}>{ROTULO_DESFECHO[x.desfecho]}</Chip>{x.desfecho_manual && <small className="muted"> manual</small>}
                           <div className="prog-alertas">
                           {x.pendencias.map((p: string) => <Chip key={p} tom={p === "documentos" || p === "sem_motivo" ? "alerta" : "perigo"}>{ROTULO_PEND[p]}</Chip>)}
+                          {x.alertas?.map((a: string) => <Chip key={a} tom={a === "sapc_incompleto" ? "alerta" : "perigo"}>{ROTULO_ALERTA[a]}</Chip>)}
                           {x.outras_datas.length > 0 && <Chip tom="info">Também em {x.outras_datas.map((o: string) => data(o).slice(0, 5)).join(", ")}</Chip>}
                           </div>
                         </td>
@@ -178,10 +195,70 @@ function Dia({ dia, setDia, versao, onAbrir }: { dia: string; setDia: (d: string
                 </div>
               )}
             </Card>
+            {impressao && <Impressao modo={impressao} dia={dia} d={d} onFim={() => setImpressao(null)} />}
           </>
         )}
       </Estado>
     </>
+  );
+}
+
+/** Folha do dia e documentos de internação: renderiza fora do app e chama a impressão do navegador. */
+function Impressao({ modo, dia, d, onFim }: { modo: "folha" | "documentos"; dia: string; d: any; onFim: () => void }) {
+  const fimRef = useRef(onFim);
+  fimRef.current = onFim;
+  useEffect(() => {
+    document.body.classList.add("imprimindo-sapc");
+    const fim = () => { document.body.classList.remove("imprimindo-sapc"); fimRef.current(); };
+    window.addEventListener("afterprint", fim, { once: true });
+    const t = setTimeout(() => window.print(), 150);
+    return () => { clearTimeout(t); window.removeEventListener("afterprint", fim); document.body.classList.remove("imprimindo-sapc"); };
+  }, [modo]);
+  const itens = d.itens.filter((x: any) => !x.cancelada);
+  const leito = (x: any) => (x.nao_necessita_leito ? "Não necessita leito" : x.leito_programado ?? x.leito_texto ?? "—");
+  return createPortal(
+    <div id="impressao-sapc">
+      {modo === "folha" ? (
+        <section className="folha">
+          <header><b>Hospital Geral de Bonsucesso · SAPC</b><h1>Gerenciamento de leitos de programação das internações para {data(dia)}</h1></header>
+          <table>
+            <thead><tr><th>Perfil</th><th>Prontuário</th><th>Regulação</th><th>Fila</th><th>Inserção</th><th>Paciente</th><th>Mapa cirúrgico</th><th>Idade</th><th>Sexo</th><th>Clínica</th><th>Médico</th><th>Procedimento</th><th>Provável alta</th><th>Leito</th></tr></thead>
+            <tbody>
+              {itens.map((x: any) => (
+                <tr key={x.id}><td>{x.perfil}</td><td>{x.prontuario}</td><td>{x.regulacao}</td><td>{x.posicao_fila ?? "—"}</td><td>{data(x.data_insercao_fila)}</td>
+                  <td>{x.nome}</td><td>{data(x.data_cirurgia)}</td><td>{x.idade}</td><td>{x.sexo}</td><td>{x.clinica}</td><td>{x.medico}</td><td>{x.procedimento}</td>
+                  <td>{x.provavel_alta ? data(x.provavel_alta) : "Sem previsão"}</td><td>{leito(x)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <footer>
+            <b>Quantitativo:</b> {d.quantitativo.map((q: any) => `${q.perfil} ${q.sexo.toLowerCase()}: ${q.pacientes}`).join(" · ")} · Total: {itens.length}
+            <p>{AVISO_SMS}</p>
+          </footer>
+        </section>
+      ) : itens.map((x: any) => (
+        <section key={x.id} className="documento">
+          <header><b>Hospital Geral de Bonsucesso · SAPC</b><h1>Documento de internação programada</h1><span>Internação prevista para {data(x.data_programada)}</span></header>
+          <dl>
+            {([["Paciente", x.nome], ["Prontuário", x.prontuario], ["Idade", x.idade], ["Sexo", x.sexo], ["Perfil", x.perfil], ["Regulação", x.regulacao],
+              ["Posição na fila", x.posicao_fila ? `${x.posicao_fila}º` : "Não se aplica"], ["Inserção na fila", data(x.data_insercao_fila)],
+              ["Clínica", x.clinica], ["Médico", x.medico], ["Procedimento", x.procedimento], ["Data da cirurgia (mapa)", data(x.data_cirurgia)],
+              ["Provável alta", x.provavel_alta ? data(x.provavel_alta) : "Sem previsão"], ["Leito reservado", leito(x)], ["Observação", x.observacao ?? "—"]] as [string, any][])
+              .map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v ?? "—"}</dd></div>)}
+          </dl>
+          <h2>Registro da internação (preencher no setor de internação)</h2>
+          <div className="preencher">
+            <span>Data e hora da internação: ____/____/________ ____:____</span>
+            <span>Leito ocupado: ____________</span>
+            <span>☐ Não internou · Motivo: ______________________________________</span>
+            <span>Responsável: ______________________________ Matrícula: __________</span>
+          </div>
+          <p className="aviso-sms">{AVISO_SMS}</p>
+          <small>Devolver este documento ao SAPC após o registro.</small>
+        </section>
+      ))}
+    </div>,
+    document.body,
   );
 }
 
@@ -309,9 +386,12 @@ function ResumoMes({ mes, setMes, versao, irConferir }: { mes: string; setMes: (
 
 const SIM_NAO: [string, boolean | null][] = [["—", null], ["Sim", true], ["Não", false]];
 
-function GavetaConferencia({ item, podeConferir, motivos, onFechar, onSalvou }: {
+function GavetaConferencia({ item, podeConferir, motivos, onFechar, onSalvou, onEditar, onMudou }: {
   item: any | null; podeConferir: boolean; motivos: string[]; onFechar: () => void; onSalvou: (x: any) => void;
+  onEditar: (x: any) => void; onMudou: (x: any | null) => void;
 }) {
+  const [acao, setAcao] = useState<null | "remarcar" | "cancelar">(null);
+  const [acaoValor, setAcaoValor] = useState({ data: "", motivo: "" });
   const [f, setF] = useState<any>({});
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -319,8 +399,33 @@ function GavetaConferencia({ item, podeConferir, motivos, onFechar, onSalvou }: 
     if (item) setF({ desfecho_manual: item.desfecho_manual ?? "", motivo_nao_internacao: item.motivo_nao_internacao ?? "",
       folha_devolvida: item.folha_devolvida, documento_devolvido: item.documento_devolvido, obs_conferencia: item.obs_conferencia ?? "" });
     setErro(null);
+    setAcao(null);
+    setAcaoValor({ data: "", motivo: "" });
   }, [item]);
   if (!item) return null;
+  async function executar() {
+    setErro(null);
+    try {
+      if (acao === "remarcar") {
+        const r = await api<any>(`/sapc/programacao/${item.id}/remarcar`, { method: "POST", body: JSON.stringify({ nova_data: acaoValor.data, motivo: acaoValor.motivo || null }) });
+        onMudou({ ...r, outras_datas: [item.data_programada] });
+      } else if (acao === "cancelar") {
+        const r = await api<any>(`/sapc/programacao/${item.id}/cancelar`, { method: "POST", body: JSON.stringify({ motivo: acaoValor.motivo, desfazer: item.cancelada }) });
+        onMudou({ ...r, outras_datas: item.outras_datas ?? [] });
+      }
+    } catch (e: any) {
+      setErro(e.message);
+    }
+  }
+  async function excluir() {
+    if (!window.confirm("Excluir esta programação? Isso não pode ser desfeito.")) return;
+    try {
+      await api(`/sapc/programacao/${item.id}`, { method: "DELETE" });
+      onMudou(null);
+    } catch (e: any) {
+      setErro(e.message);
+    }
+  }
   const final = f.desfecho_manual || item.desfecho_auto;
   async function salvar() {
     setSalvando(true);
@@ -345,13 +450,32 @@ function GavetaConferencia({ item, podeConferir, motivos, onFechar, onSalvou }: 
   );
   return (
     <Gaveta aberta titulo={<>{item.nome ?? "Paciente"} <small className="muted">{data(item.data_programada)}</small></>} onFechar={onFechar}>
+      {podeConferir && (
+        <div className="prog-acoes">
+          <button onClick={() => onEditar(item)}>Editar</button>
+          <button onClick={() => setAcao(acao === "remarcar" ? null : "remarcar")} disabled={item.cancelada}>Remarcar</button>
+          <button onClick={() => setAcao(acao === "cancelar" ? null : "cancelar")}>{item.cancelada ? "Desfazer cancelamento" : "Cancelar"}</button>
+          {item.origem === "sistema" && !item.conferido_em && <button className="perigo" onClick={excluir}>Excluir</button>}
+        </div>
+      )}
+      {acao && (
+        <div className="prog-acao-caixa">
+          {acao === "remarcar" && <div className="campo-form"><span>Nova data de internação</span><input type="date" value={acaoValor.data} onChange={(e) => setAcaoValor({ ...acaoValor, data: e.target.value })} /></div>}
+          <div className="campo-form"><span>{acao === "remarcar" ? "Motivo (opcional)" : item.cancelada ? "Por que desfazer" : "Motivo do cancelamento"}</span>
+            <input value={acaoValor.motivo} maxLength={200} onChange={(e) => setAcaoValor({ ...acaoValor, motivo: e.target.value })} /></div>
+          <button className="primario" disabled={acao === "remarcar" ? !acaoValor.data : acaoValor.motivo.trim().length < 3} onClick={executar}>
+            {acao === "remarcar" ? "Remarcar" : item.cancelada ? "Desfazer cancelamento" : "Confirmar cancelamento"}
+          </button>
+          {acao === "remarcar" && <small className="muted">A programação atual fica como "não internou · cirurgia remarcada" e uma nova é criada na data escolhida.</small>}
+        </div>
+      )}
       {item.pendencias?.length > 0 && <div className="prog-alertas" style={{ marginBottom: 10 }}>{item.pendencias.map((p: string) => <Chip key={p} tom="alerta">{ROTULO_PEND[p]}</Chip>)}</div>}
       <h3 className="gaveta-sub">Programação</h3>
       <Detalhe itens={[["Prontuário", item.prontuario], ["Perfil", item.perfil], ["Regulação", item.regulacao],
         ["Posição na fila", item.posicao_fila ? `${item.posicao_fila}º` : null], ["Inserção na fila", data(item.data_insercao_fila)],
         ["Clínica", item.clinica], ["Procedimento", item.procedimento], ["Médico", item.medico], ["Mapa cirúrgico", data(item.data_cirurgia)],
         ["Provável alta", data(item.provavel_alta)], ["Leito programado", item.nao_necessita_leito ? "Não necessita leito" : item.leito_programado ?? item.leito_texto],
-        ["Observação", item.observacao], ["Origem", item.fora_programacao ? "Só no controle (fora da programação)" : "Planilha de programação"]]} />
+        ["Observação", item.observacao], ["Origem", item.fora_programacao ? "Só no controle (fora da programação)" : item.origem === "sistema" ? "Cadastrada ou editada no sistema" : "Planilha de programação"]]} />
       <h3 className="gaveta-sub">Conferência automática (e-SUS)</h3>
       <Detalhe itens={[["Resultado", <Chip tom={TOM_DESFECHO[item.desfecho_auto]}>{ROTULO_DESFECHO[item.desfecho_auto]}</Chip>],
         ["Data da internação", data(item.data_internacao)], ["Leito", item.leito_real ?? (item.desfecho_auto === "leito_virtual" ? "Virtual (ZZZ)" : null)],
@@ -386,6 +510,106 @@ function GavetaConferencia({ item, podeConferir, motivos, onFechar, onSalvou }: 
       {item.conferido_em && <p className="muted">Conferido por {item.conferido_por ?? "—"} em {dataHora(item.conferido_em)}.</p>}
       {erro && <div className="aviso aviso-erro">{erro}</div>}
       {podeConferir && <button className="primario" onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : "Salvar conferência"}</button>}
+    </Gaveta>
+  );
+}
+
+
+const VAZIO = { data_programada: "", data_cirurgia: "", tipo: "", perfil: "ADULTO", regulacao: "SISREG", prontuario: "", nome: "", idade: "", sexo: "",
+  clinica: "", medico: "", procedimento: "", posicao_fila: "", data_insercao_fila: "", provavel_alta: "", leito_programado: "", nao_necessita_leito: false,
+  observacao: "", fila_id: null as number | null };
+
+/** Criar ou editar uma programação. Na criação, buscar o paciente na Fila Cirúrgica preenche os dados. */
+function FormProgramacao({ inicial, onFechar, onSalvou }: { inicial: { item?: any; data?: string }; onFechar: () => void; onSalvou: (x: any) => void }) {
+  const editando = !!inicial.item;
+  const [f, setF] = useState<any>(() => {
+    const base = { ...VAZIO, data_programada: inicial.data ?? hojeISO() };
+    if (!inicial.item) return base;
+    const x = inicial.item;
+    return Object.fromEntries(Object.keys(VAZIO).map((k) => [k, x[k] ?? (typeof (VAZIO as any)[k] === "boolean" ? false : k === "fila_id" ? null : "")]));
+  });
+  const [busca, setBusca] = useState("");
+  const [achados, setAchados] = useState<any[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const op = useApi<any>("/sapc/programacao/opcoes");
+  const leitos = useApi<any>("/sapc/programacao/leitos");
+  const situacao = f.leito_programado ? leitos.dados?.leitos?.find((l: any) => l.leito === f.leito_programado) : null;
+  const muda = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }));
+
+  async function buscar() {
+    if (busca.trim().length < 3) return;
+    try { setAchados((await api<any>("/sapc/programacao/buscar-fila", { params: { q: busca.trim() } })).itens); } catch (e: any) { setErro(e.message); }
+  }
+  function escolher(a: any) {
+    setF((x: any) => ({ ...x, fila_id: a.id, nome: a.nome ?? "", prontuario: a.prontuario ?? "", procedimento: a.procedimento ?? "", clinica: a.especialidade ?? "",
+      posicao_fila: a.posicao ?? "", data_insercao_fila: a.data_entrada ?? "", regulacao: a.regulacao && ["SISREG", "SER"].includes(a.regulacao) ? a.regulacao : x.regulacao }));
+    setAchados(null);
+  }
+  async function salvar() {
+    setSalvando(true); setErro(null);
+    const corpo: any = { ...f };
+    for (const k of Object.keys(corpo)) if (corpo[k] === "") corpo[k] = null;
+    if (corpo.posicao_fila !== null) corpo.posicao_fila = Number(corpo.posicao_fila) || null;
+    try {
+      const r = await api<any>(editando ? `/sapc/programacao/${inicial.item.id}` : "/sapc/programacao", { method: editando ? "PUT" : "POST", body: JSON.stringify(corpo) });
+      onSalvou({ ...r, outras_datas: inicial.item?.outras_datas ?? [] });
+    } catch (e: any) { setErro(e.message); } finally { setSalvando(false); }
+  }
+  const campo = (k: string, rot: string, tipo = "text", extra: any = {}) => (
+    <label className="campo-form"><span>{rot}</span><input type={tipo} value={f[k] ?? ""} onChange={(e) => muda(k, e.target.value)} {...extra} /></label>
+  );
+  return (
+    <Gaveta aberta titulo={editando ? "Editar programação" : "Programar paciente"} onFechar={onFechar}>
+      {!editando && (
+        <div className="prog-busca">
+          <span className="muted">Buscar na Fila Cirúrgica (nome, prontuário ou CNS)</span>
+          <div className="prog-busca-linha">
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === "Enter" && buscar()} placeholder="Digite pelo menos 3 letras ou números" />
+            <button onClick={buscar}>Buscar</button>
+          </div>
+          {achados && (
+            <div className="prog-achados">
+              {achados.length === 0 && <p className="muted">Ninguém encontrado na fila. Preencha os dados abaixo para programar sem vínculo.</p>}
+              {achados.map((a) => (
+                <button key={a.id} type="button" className="prog-achado" onClick={() => escolher(a)}>
+                  <b>{a.nome}</b><span>{a.prontuario ?? "sem prontuário"} · {a.especialidade} · entrada {data(a.data_entrada)}</span><span className="muted">{a.procedimento}</span>
+                  {a.sapc && <span>{GRUPOS_SAPC.map(([k]) => <CheckSapc key={k} g={a.sapc.grupos[k]} />)} {a.sapc.classe === "pronto" ? <Chip tom="ok">Pronto</Chip> : <Chip tom="alerta">Prontidão incompleta</Chip>}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          {f.fila_id && <div className="aviso aviso-ok">Vinculado à solicitação da fila. Os campos vazios são preenchidos com os dados da fila ao salvar.</div>}
+        </div>
+      )}
+      <div className="prog-form">
+        {campo("data_programada", "Data da internação", "date")}
+        {campo("data_cirurgia", "Data da cirurgia (mapa)", "date")}
+        <label className="campo-form"><span>Perfil</span>
+          <select value={f.perfil ?? ""} onChange={(e) => muda("perfil", e.target.value)}>{(op.dados?.perfis ?? ["ADULTO"]).map((p: string) => <option key={p}>{p}</option>)}</select></label>
+        <label className="campo-form"><span>Regulação</span>
+          <select value={f.regulacao ?? ""} onChange={(e) => muda("regulacao", e.target.value)}>{(op.dados?.regulacoes ?? []).map((p: string) => <option key={p}>{p}</option>)}</select></label>
+        {campo("nome", "Nome do paciente", "text", { className: "largo" })}
+        {campo("prontuario", "Prontuário")}
+        {campo("idade", "Idade", "text", { placeholder: "ex.: 54 anos" })}
+        <label className="campo-form"><span>Sexo</span>
+          <select value={f.sexo ?? ""} onChange={(e) => muda("sexo", e.target.value)}><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option></select></label>
+        {campo("clinica", "Clínica")}
+        {campo("medico", "Médico")}
+        {campo("procedimento", "Procedimento", "text", { className: "largo" })}
+        {campo("posicao_fila", "Posição na fila", "number")}
+        {campo("data_insercao_fila", "Inserção na fila", "date")}
+        {campo("provavel_alta", "Provável alta (vazio = sem previsão)", "date")}
+        <label className="campo-form"><span>Leito reservado</span>
+          <input list="leitos-censo" value={f.leito_programado ?? ""} disabled={f.nao_necessita_leito} placeholder="ex.: 222/01" onChange={(e) => muda("leito_programado", e.target.value)} />
+          <datalist id="leitos-censo">{(leitos.dados?.leitos ?? []).map((l: any) => <option key={l.leito} value={l.leito}>{l.status} · {l.setor}</option>)}</datalist>
+          {situacao && <small className={/OCUP|IMPED|BLOQ/i.test(situacao.status) ? "texto-perigo" : "muted"}>No censo de {dataHora(leitos.dados.referencia)}: {situacao.status}{situacao.motivo ? ` (${situacao.motivo})` : ""}</small>}
+        </label>
+        <label className="campo-form check"><input type="checkbox" checked={!!f.nao_necessita_leito} onChange={(e) => muda("nao_necessita_leito", e.target.checked)} /> Não necessita leito (***)</label>
+        <label className="campo-form largo"><span>Observação</span><textarea rows={2} maxLength={500} value={f.observacao ?? ""} onChange={(e) => muda("observacao", e.target.value)} /></label>
+      </div>
+      {erro && <div className="aviso aviso-erro">{erro}</div>}
+      <button className="primario" onClick={salvar} disabled={salvando || !f.data_programada}>{salvando ? "Salvando…" : editando ? "Salvar alterações" : "Programar"}</button>
     </Gaveta>
   );
 }
