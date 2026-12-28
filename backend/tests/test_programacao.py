@@ -141,3 +141,8 @@ def test_normalizacoes_planilhas_antigas():
     assert all(_so_asteriscos(v) for v in ("***", "XXX", "xxx", "NÃO SERÁ NECESSÁRIO", "NÃO PRECISA"))
     assert not any(_so_asteriscos(v) for v in ("222/01", "", None, "X"))
     assert normalizar_regulacao("EMRGENCIA") == "EMERGÊNCIA" and normalizar_regulacao("TRATAMENTO CLINICO ") == "TRATAMENTO CLÍNICO"
+
+
+def test_abas_com_dia_e_mes():
+    from app.importers.programacao import dia_da_aba
+    assert [dia_da_aba(n) for n in ("05", "5", "05-01", "31-01", "05.01.2026", "Plan2", "32", "2026")] == [5, 5, 5, 31, 5, None, None, None]
