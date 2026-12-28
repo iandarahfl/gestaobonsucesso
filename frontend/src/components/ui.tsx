@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 export function Kpi({
   rotulo,
@@ -88,11 +89,38 @@ export function Card({ titulo, subtitulo, acoes, children, className = "", info,
   );
 }
 
-/** Ícone "i" com a explicação do indicador ao passar o mouse ou focar. */
+/** Ícone "i" com a explicação do indicador ao passar o mouse ou focar.
+ *  O balão vai para o fim da página (portal, posição fixa) para não ficar cortado
+ *  dentro de tabelas com rolagem ou cartões com overflow. */
 export function Info({ texto }: { texto: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; acima: boolean } | null>(null);
+  const abrir = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const largura = Math.min(260, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r.left + r.width / 2 - largura / 2, window.innerWidth - largura - 8));
+    const acima = r.bottom + 120 > window.innerHeight && r.top > 140;
+    setPos({ left, top: acima ? r.top - 8 : r.bottom + 8, acima });
+  };
+  const fechar = () => setPos(null);
+  useEffect(() => {
+    if (!pos) return;
+    window.addEventListener("scroll", fechar, true);
+    window.addEventListener("resize", fechar);
+    return () => { window.removeEventListener("scroll", fechar, true); window.removeEventListener("resize", fechar); };
+  }, [pos]);
   return (
-    <span className="info" tabIndex={0} aria-label={texto}>
-      i<span className="info-balao" role="tooltip">{texto}</span>
+    <span className="info" tabIndex={0} aria-label={texto} ref={ref}
+      onMouseEnter={abrir} onMouseLeave={fechar} onFocus={abrir} onBlur={fechar} onClick={(e) => e.stopPropagation()}>
+      i
+      {pos && createPortal(
+        <span className="info-balao info-balao-fixo" role="tooltip"
+          style={{ left: pos.left, top: pos.top, width: Math.min(260, window.innerWidth - 16), transform: pos.acima ? "translateY(-100%)" : undefined }}>
+          {texto}
+        </span>,
+        document.body,
+      )}
     </span>
   );
 }
