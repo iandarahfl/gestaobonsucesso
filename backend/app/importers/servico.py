@@ -36,7 +36,9 @@ def _executar_registro(db: Session, tipo: m.TipoImportacao, bruto, nome_arquivo:
     if tipo in TIPOS_CONFERENCIA:
         db.flush()
         c = conferir(db)
-        if c:
+        if c and not (c.get("internou") or c.get("leito_virtual") or c.get("nao_internou")):
+            r.avisos.append("A conferência com o e-SUS sai quando o relatório de internação do mesmo período for enviado.")
+        elif c:
             r.avisos.append(
                 f"Conferência da programação refeita: {c.get('internou', 0)} internaram, {c.get('leito_virtual', 0)} em leito virtual, "
                 f"{c.get('nao_internou', 0)} não internaram e {c.get('aguardando', 0) + c.get('sem_esus', 0)} aguardam o e-SUS.")
