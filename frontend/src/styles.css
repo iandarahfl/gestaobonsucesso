@@ -1508,3 +1508,5 @@ tr.inativo td { opacity: .55; }
   .lista-fila-compacta tr > .col-check:nth-last-child(4) { right: 168px; box-shadow: -6px 0 8px -6px rgba(31, 52, 46, .18); }
   .lista-fila-compacta tr.antiga > td.col-check, .lista-fila-compacta tr.antiga > td.col-obs { background: #fbf5e9; }
 }
+/* Balão do "i" fora das tabelas (portal): sempre por cima de tudo */
+.info-balao.info-balao-fixo { display: block; position: fixed; z-index: 1000; pointer-events: none; transform: none; }
