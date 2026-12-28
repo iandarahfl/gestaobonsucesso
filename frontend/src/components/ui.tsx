@@ -170,7 +170,7 @@ export function Multi({ rotulo, opcoes, valor, onChange }: {
       </button>
       {aberto && (
         <div className="multi-painel">
-          {ops.length > 8 && <input autoFocus placeholder="Buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} />}
+          {ops.length > 8 && <input className="multi-busca" type="search" autoFocus placeholder="Buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} />}
           <div className="multi-lista">
             {vis.map((o) => (
               <label key={o.valor} className="multi-item">
@@ -179,16 +179,19 @@ export function Multi({ rotulo, opcoes, valor, onChange }: {
                   checked={valor.includes(o.valor)}
                   onChange={(e) => onChange(e.target.checked ? [...valor, o.valor] : valor.filter((x) => x !== o.valor))}
                 />
-                {o.rotulo}
+                <span className="multi-texto">{o.rotulo}</span>
               </label>
             ))}
             {vis.length === 0 && <div className="muted">Nenhuma opção</div>}
           </div>
-          {valor.length > 0 && (
-            <button type="button" className="link" onClick={() => onChange([])}>
-              Limpar seleção
-            </button>
-          )}
+          <div className="multi-rodape">
+            <span className="muted">{valor.length ? `${valor.length} de ${ops.length}` : `${ops.length} opções`}</span>
+            {valor.length > 0 && (
+              <button type="button" className="link" onClick={() => onChange([])}>
+                Limpar seleção
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

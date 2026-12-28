@@ -1440,3 +1440,17 @@ tr.inativo td { opacity: .55; }
   .tabela-atualizacao .col-arquivo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tabela-atualizacao .valor-atualizacao { text-align: right; }
 }
+
+/* Listas suspensas dos filtros (Multi): padrão único */
+.multi-painel { min-width: 260px; padding: 8px; }
+.multi-painel input.multi-busca { width: 100%; height: 34px; margin: 0 0 6px; padding: 6px 10px; }
+.multi-lista { max-height: 280px; overflow-y: auto; margin: 0 -2px; padding: 0 2px; }
+.multi-item { display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; margin: 0; text-align: left; line-height: 1.35; font-weight: 400; }
+.multi-item input[type="checkbox"] {
+  flex: none; width: 16px; height: 16px; min-width: 0; margin: 1px 0 0; padding: 0;
+  accent-color: var(--azul); cursor: pointer;
+}
+.campo .multi-item input[type="checkbox"] { height: 16px; }
+.multi-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.multi-item:has(input:checked) { background: var(--verde-claro); }
+.multi-rodape { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--borda); margin-top: 6px; padding: 6px 4px 0; font-size: 12px; }
