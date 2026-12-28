@@ -134,3 +134,10 @@ def test_indicadores_com_salas(cliente):
     assert cliente.get("/api/sapc/programacao/indicadores?de=2026-12&ate=2026-11", headers=h).status_code == 422
     hd = entrar(cliente, "dir@exemplo.com")
     assert cliente.get("/api/sapc/programacao/indicadores?de=2026-12&ate=2026-12", headers=hd).status_code == 200
+
+
+def test_normalizacoes_planilhas_antigas():
+    from app.importers.programacao import _so_asteriscos, normalizar_regulacao
+    assert all(_so_asteriscos(v) for v in ("***", "XXX", "xxx", "NÃO SERÁ NECESSÁRIO", "NÃO PRECISA"))
+    assert not any(_so_asteriscos(v) for v in ("222/01", "", None, "X"))
+    assert normalizar_regulacao("EMRGENCIA") == "EMERGÊNCIA" and normalizar_regulacao("TRATAMENTO CLINICO ") == "TRATAMENTO CLÍNICO"
