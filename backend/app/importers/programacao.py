@@ -67,8 +67,11 @@ def normalizar_leito(v: object) -> str | None:
 
 
 def _so_asteriscos(v: object) -> bool:
-    s = texto(v) or ""
-    return bool(s) and s.lstrip().startswith("*")
+    """Leito marcado como "não necessita leito": "***" (Google Sheets), "XXX" (planilhas em Excel até set/2026) ou por extenso."""
+    s = norm(v)
+    if not s:
+        return False
+    return s.startswith("*") or bool(re.fullmatch(r"X{2,}", s)) or (s.startswith("NAO") and ("NECESS" in s or "PRECISA" in s))
 
 
 def normalizar_regulacao(v: object) -> str:
@@ -81,7 +84,7 @@ def normalizar_regulacao(v: object) -> str:
         return "SER"
     if s.startswith("TRATAMENTO"):
         return "TRATAMENTO CLÍNICO"
-    if s.startswith("EMERG"):
+    if s.startswith("EMERG") or s.startswith("EMRG") or s.startswith("EMEG"):
         return "EMERGÊNCIA"
     return s[:30]
 
