@@ -15,8 +15,8 @@ FILA_COLS = ["CNS", "Nome", "Data de Nascimento", "Sexo", "Telefone", "Prontuari
              "Fila Judicilizada", "Prioridade", "Lateralidade", "Complexidade", "Status", "Data de alteração do Status"]
 
 
-def fila(status_b="EM FILA, AGUARDANDO CIRURGIA", alteracao_b="") -> bytes:
-    return html_xls([
+def fila(status_b="EM FILA, AGUARDANDO CIRURGIA", alteracao_b="", sem_maria=False) -> bytes:
+    linhas = [
         FILA_COLS,
         ["700000000000001", "MARIA TESTE", "1950-01-01", "FEMININO", "2199990000,2199990000", "1001.0", "DR A", "1",
          "407010010", "COLECISTECTOMIA", "CIRURGIA GERAL", "2023-01-10", "100", "K802", "CALCULO", "SER", "NÃO",
@@ -27,7 +27,8 @@ def fila(status_b="EM FILA, AGUARDANDO CIRURGIA", alteracao_b="") -> bytes:
         ["700000000000003", "ANA TESTE", "1980-02-02", "FEMININO", "", "1003", "DR A", "-",
          "407010010", "COLECISTECTOMIA", "CIRURGIA GERAL", "2022-05-01", "-", "K802", "CALCULO", "SER", "NÃO",
          "SEM INFORMAÇÃO", "NÃO SE APLICA", "ALTA", "ENCERRAMENTO ADMINISTRATIVO POR ÓBITO", "2024-01-01"],
-    ])
+    ]
+    return html_xls([l for l in linhas if not (sem_maria and l[1] == "MARIA TESTE")])
 
 
 def cirurgias(status="Realizada") -> bytes:

@@ -83,3 +83,15 @@ def test_leitos_e_internacoes(db):
     assert regs["900002"].leito_virtual and regs["900002"].grupo_alta == "obito"
     assert regs["900001"].procedimento_cod == "0407010010" and regs["900001"].tempo_internacao_horas == 98
     assert regs["900003"].grupo_alta == "evasao"
+
+
+def test_fila_quem_some_da_exportacao_sai_da_fila(db):
+    importar_arquivo(db, amostras.fila(), "fila.xls")
+    imp = importar_arquivo(db, amostras.fila(sem_maria=True), "fila.xls")
+    maria = db.scalar(select(m.FilaCirurgica).where(m.FilaCirurgica.nome == "MARIA TESTE"))
+    assert not maria.presente_ultima_importacao and maria.data_saida == imp.iniciado_em.date()
+    assert maria.motivo_saida == "Fora da última exportação do SMSRio" and maria.situacao != "encerrado"
+    # se voltar na exportação seguinte, volta para a fila
+    importar_arquivo(db, amostras.fila(), "fila.xls")
+    db.refresh(maria)
+    assert maria.presente_ultima_importacao and maria.data_saida is None and maria.motivo_saida is None
