@@ -10,6 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .. import models as m
+from ..relogio import agora as agora_local
 from .leitura import (
     codigo,
     com_cabecalho,
@@ -70,6 +71,9 @@ MOTIVOS_SAIDA = [
     ("DESIST", "Desistência"),
     ("MELHORA", "Sem melhora clínica"),
 ]
+
+
+MOTIVO_AUSENTE = "Fora da última exportação do SMSRio"
 
 
 def classificar_status_fila(status: str) -> tuple[str, str | None]:
@@ -162,11 +166,25 @@ def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Result
                 setattr(atual, k, v)
             r.atualizadas += 1
 
-    ausentes = [f for k, f in existentes.items() if k not in vistos and f.presente_ultima_importacao]
+    # A exportação do SMSRio traz o histórico inteiro (abertas e encerradas). Quem some dela foi excluído ou
+    # refeito no SMSRio (ex.: data de entrada corrigida): sai da fila na data da importação, sem contar como saída.
+    hoje = (imp.iniciado_em or agora_local()).date()
+    ausentes = [f for k, f in existentes.items() if k not in vistos and (f.presente_ultima_importacao or f.data_saida is None)]
+    # planilha parcial (filtrada por especialidade, por exemplo): só marca, não tira ninguém da fila
+    parcial = len(ausentes) > max(50, 0.1 * len(existentes))
+    if parcial:
+        r.avisos.append(f"{len(ausentes)} solicitações não vieram nesta planilha. Parece uma exportação parcial: "
+                        "elas foram mantidas na fila. Para atualizar tudo, exporte a fila completa do SMSRio.")
     for f in ausentes:
         f.presente_ultima_importacao = False
-    if ausentes:
-        r.avisos.append(f"{len(ausentes)} solicitações não vieram nesta planilha e foram marcadas como ausentes.")
+        if f.data_saida is None and not parcial:
+            f.data_saida = hoje
+            f.motivo_saida = MOTIVO_AUSENTE
+            db.add(m.FilaStatusHistorico(fila_id=f.id, status_anterior=f.status_origem, status_novo=MOTIVO_AUSENTE,
+                                         data_alteracao=hoje, importacao_id=imp.id))
+    if ausentes and not parcial:
+        r.avisos.append(f"{len(ausentes)} solicitação(ões) não vieram nesta planilha (excluídas ou refeitas no SMSRio) "
+                        "e saíram da fila.")
     if repetidas:
         r.avisos.append(f"{repetidas} linhas repetidas (mesmo paciente, procedimento e data de entrada) foram contadas uma vez.")
     if sem_dados:
