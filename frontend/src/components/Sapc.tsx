@@ -28,7 +28,7 @@ export function CheckSapc({ g, onClick }: { g?: GrupoStatus; onClick?: () => voi
     ? g.alerta ? "Completo, com item perto de vencer" : "Completo"
     : g.total === 0 ? "Nenhum item incluído" : `${g.feitos} de ${g.total} concluídos`;
   return (
-    <button type="button" className={`check-sapc ${classe}`} title={`${titulo} · clique para abrir`}
+    <button type="button" className={`check-sapc ${classe}`} disabled={!onClick} title={onClick ? `${titulo} · clique para abrir` : titulo}
       onClick={(e) => { e.stopPropagation(); onClick?.(); }}>
       {g.completo ? "✓" : g.total > 1 || (g.feitos > 0 && !g.completo) ? `${g.feitos}/${g.total}` : g.total === 0 ? "+" : ""}
     </button>
