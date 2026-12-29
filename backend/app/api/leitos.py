@@ -11,6 +11,7 @@ from .. import models as m
 from ..db import get_db
 from ..deps import mascarar_nome, usuario_atual, ve_identificacao
 from .util import mediana, pagina
+from ..relogio import agora as agora_local, hoje as hoje_local
 
 router = APIRouter(prefix="/api/leitos", tags=["gestão de leitos"])
 
@@ -649,7 +650,7 @@ def registros(
     db: Session = Depends(get_db),
 ):
     """Tabelas detalhadas da Gestão de Leitos, todas com a mesma forma: colunas + linhas."""
-    fim = fim or date.today()
+    fim = fim or hoje_local()
     inicio = inicio or fim - timedelta(days=30)
     ident = ve_identificacao(u)
     nome = (lambda s: s if ident else mascarar_nome(s))  # noqa: E731
@@ -661,7 +662,7 @@ def registros(
         imp = _ultima_importacao(db, "leitos_hospitalar", fim)
         censo = _filtrar(_censo(db, imp), predio, andar, setor) if imp else []
         ref = imp.referencia if imp else None
-        agora = ref or datetime.now()
+        agora = ref or agora_local()
         if lista == "internados":
             colunas = [C("leito", "Leito"), C("setor", "Setor"), C("paciente", "Paciente"), C("prontuario", "Prontuário"),
                        C("sexo", "Sexo"), C("cid", "CID"), C("internado_desde", "Internado desde", "datahora"),
@@ -698,7 +699,7 @@ def registros(
         colunas = [C("leito", "Leito"), C("setor", "Setor"), C("tipo_clinico", "Tipo clínico"), C("motivo", "Motivo"),
                    C("inicio", "Início do bloqueio", "data"), C("liberacao", "Liberação", "data"),
                    C("dias", "Dias bloqueado", "numero"), C("situacao", "Situação", "status"), C("motivo_liberacao", "Observação da liberação")]
-        hoje = min(fim, date.today())
+        hoje = min(fim, hoje_local())
         for e in eps:
             linhas.append({"leito": e.codigo, "setor": e.setor, "tipo_clinico": e.tipo_clinico, "motivo": e.motivo,
                            "inicio": e.data_impedimento, "liberacao": e.data_liberacao,
@@ -804,7 +805,7 @@ def conciliacao(
     db: Session = Depends(get_db),
 ):
     """Confere o último censo com o histórico de impedimentos: bloqueios que batem, faltam ou sobram."""
-    fim = fim or date.today()
+    fim = fim or hoje_local()
     imp = _ultima_importacao(db, "leitos_hospitalar", fim)
     E = m.ImpedimentoLeito
     total_hist = db.scalar(select(func.count()).select_from(E)) or 0

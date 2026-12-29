@@ -19,6 +19,7 @@ from .. import models as m
 from ..db import get_db
 from ..deps import exigir, mascarar_nome, usuario_atual, ve_identificacao
 from .util import mediana, pagina
+from ..relogio import hoje as hoje_local
 
 router = APIRouter(prefix="/api/sapc", tags=["sapc"])
 
@@ -112,7 +113,7 @@ def _classe(gr: dict, tem_itens: bool) -> str:
 
 def status_fila(db: Session, ids: list[int], hoje: date | None = None) -> dict[int, dict]:
     """Checks de prontidão para uma lista de solicitações (usado também pela lista Pacientes em fila)."""
-    hoje = hoje or date.today()
+    hoje = hoje or hoje_local()
     cat = _catalogo(db)
     itens = _itens_por_fila(db, ids)
     out = {}
@@ -135,7 +136,7 @@ def _quando_pronto(itens: list[m.SapcItem]) -> date | None:
 @router.get("/resumo")
 def resumo(especialidade: list[str] = Query(default=[]), _: m.Usuario = Depends(usuario_atual),
            db: Session = Depends(get_db)):
-    hoje = date.today()
+    hoje = hoje_local()
     fila = _fila_atual(db, hoje, especialidade)
     cat = _catalogo(db)
     itens = _itens_por_fila(db, [f.id for f in fila])
@@ -202,7 +203,7 @@ def pacientes(
     u: m.Usuario = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ):
-    hoje = date.today()
+    hoje = hoje_local()
     fila = _fila_atual(db, hoje, especialidade, busca)
     cat = _catalogo(db)
     itens = _itens_por_fila(db, [f.id for f in fila])
@@ -255,7 +256,7 @@ def ficha(fid: int, u: m.Usuario = Depends(usuario_atual), db: Session = Depends
     f = db.get(m.FilaCirurgica, fid)
     if not f:
         raise HTTPException(404, "Solicitação não encontrada.")
-    hoje = date.today()
+    hoje = hoje_local()
     cat = _catalogo(db)
     meus = {i.catalogo_id: i for i in _itens_por_fila(db, [fid]).get(fid, [])}
     ident = ve_identificacao(u)
@@ -301,7 +302,7 @@ def _salvar(db: Session, fid: int, d: ItemSalvar, u: m.Usuario) -> m.SapcItem:
     c = db.get(m.SapcCatalogo, d.catalogo_id)
     if not c:
         raise HTTPException(404, "Item do catálogo não encontrado.")
-    hoje = date.today()
+    hoje = hoje_local()
     if d.situacao == S.REALIZADO and not d.data_realizacao:
         d.data_realizacao = hoje
     if d.data_realizacao and d.data_realizacao > hoje:
@@ -368,7 +369,7 @@ def exames(
     db: Session = Depends(get_db),
 ):
     """Todos os exames registrados dos pacientes em fila, para o SAPC acompanhar e marcar em lote."""
-    hoje = date.today()
+    hoje = hoje_local()
     fila = {f.id: f for f in _fila_atual(db, hoje, especialidade, busca)}
     q = (select(m.SapcItem).join(m.SapcCatalogo).options(selectinload(m.SapcItem.catalogo), selectinload(m.SapcItem.atualizado_por))
          .where(m.SapcCatalogo.grupo == G.EXAME.value, m.SapcItem.fila_id.in_(list(fila))))

@@ -9,6 +9,7 @@ from ..db import get_db
 from ..deps import ip, usuario_atual
 from ..schemas import Login, Token, TrocarSenha, UsuarioOut
 from ..security import conferir_senha, criar_token, gerar_hash
+from ..relogio import agora as agora_local
 
 router = APIRouter(prefix="/api/auth", tags=["autenticação"])
 
@@ -20,7 +21,7 @@ def login(dados: Login, request: Request, db: Session = Depends(get_db)):
         db.add(m.Auditoria(acao="login_falhou", detalhes={"email": dados.email.lower()}, ip=ip(request)))
         db.commit()
         raise HTTPException(401, "E-mail ou senha inválidos.")
-    u.ultimo_acesso = datetime.now()
+    u.ultimo_acesso = agora_local()
     db.add(m.Auditoria(usuario_id=u.id, acao="login", ip=ip(request)))
     db.commit()
     return Token(token=criar_token(u.id, u.perfil), usuario=UsuarioOut.model_validate(u))
