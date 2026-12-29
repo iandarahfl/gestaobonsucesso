@@ -3,8 +3,8 @@ import { createPortal } from "react-dom";
 import { api } from "../api";
 import { data, dataHora, hojeISO, int, pct } from "../fmt";
 import { useApi } from "../hooks";
-import { CheckSapc, GRUPOS_SAPC } from "./Sapc";
-import { Abas, Barras, Card, Chip, Detalhe, Estado, Gaveta, Kpi, baixarCsv } from "./ui";
+import { CheckSapc, FichaSapc, GRUPOS_SAPC } from "./Sapc";
+import { Abas, Barras, Card, Chip, Detalhe, Estado, Gaveta, Info, Kpi, baixarCsv } from "./ui";
 import { GraficoBarras, GraficoLinha } from "./graficos";
 
 type Sub = "dia" | "conferir" | "mes" | "indicadores";
@@ -120,8 +120,10 @@ function Dia({ dia, setDia, versao, onAbrir, podeEditar, onNovo }: {
   dia: string; setDia: (d: string) => void; versao: number; onAbrir: (x: any) => void; podeEditar: boolean; onNovo: () => void;
 }) {
   const [impressao, setImpressao] = useState<null | "folha" | "documentos">(null);
+  const [fichaFila, setFichaFila] = useState<number | null>(null);
+  const [recarga, setRecarga] = useState(0);
   const [tipo, setTipo] = useState("");
-  const r = useApi<any>("/sapc/programacao/dia", { data: dia, tipo: tipo || undefined, v: versao });
+  const r = useApi<any>("/sapc/programacao/dia", { data: dia, tipo: tipo || undefined, v: versao, r: recarga });
   const d = r.dados;
   const dias: string[] = (d?.dias ?? []).map((x: any) => x.data);
   const anterior = [...dias].reverse().find((x) => x < dia);
@@ -162,7 +164,7 @@ function Dia({ dia, setDia, versao, onAbrir, podeEditar, onNovo }: {
                 <table className="tabela lista-prog">
                   <thead><tr>
                     <th>Paciente</th><th>Regulação</th><th>Clínica · procedimento</th><th>Mapa cirúrgico</th>
-                    <th>Leito prog. → real</th><th title="Risco cirúrgico, exames e consultas PO do SAPC">Prontidão</th><th>Desfecho · alertas</th>
+                    <th>Leito prog. → real</th><th>Prontidão <Info texto="Os 3 checks do SAPC do paciente na Fila Cirúrgica: risco cirúrgico, exames pré-operatórios e consultas pré-operatórias. Verde = completo; número = itens feitos de total; + = nenhum item incluído ainda. Clique num quadrado para abrir a ficha e marcar os itens." /></th><th>Desfecho · alertas</th>
                   </tr></thead>
                   <tbody>
                     {d.itens.map((x: any) => (
@@ -176,7 +178,7 @@ function Dia({ dia, setDia, versao, onAbrir, podeEditar, onNovo }: {
                         <td className="sem-quebra">{data(x.data_cirurgia)}</td>
                         <td className="sem-quebra">{x.nao_necessita_leito ? <Chip>Sem leito</Chip> : x.leito_programado ?? <span className="muted" title={x.leito_texto ?? ""}>{(x.leito_texto ?? "—").slice(0, 12)}</span>}
                           {(x.leito_real || x.data_internacao) && <> → <b className={x.leito_real && x.leito_programado && x.leito_real !== x.leito_programado ? "texto-perigo" : ""}>{x.leito_real ?? "virtual"}</b></>}</td>
-                        <td className="sem-quebra">{x.sapc ? GRUPOS_SAPC.map(([k]) => <CheckSapc key={k} g={x.sapc.grupos[k]} />) : <span className="muted" title="Paciente não encontrado na Fila Cirúrgica pelo prontuário">—</span>}</td>
+                        <td className="sem-quebra">{x.sapc ? GRUPOS_SAPC.map(([k]) => <CheckSapc key={k} g={x.sapc.grupos[k]} onClick={x.fila_id ? () => setFichaFila(x.fila_id) : undefined} />) : <span className="muted" title="Paciente não encontrado na Fila Cirúrgica pelo prontuário">—</span>}</td>
                         <td><Chip tom={TOM_DESFECHO[x.desfecho]}>{ROTULO_DESFECHO[x.desfecho]}</Chip>{x.desfecho_manual && <small className="muted"> manual</small>}
                           <div className="prog-alertas">
                           {x.pendencias.map((p: string) => <Chip key={p} tom={p === "documentos" || p === "sem_motivo" ? "alerta" : "perigo"}>{ROTULO_PEND[p]}</Chip>)}
@@ -197,6 +199,7 @@ function Dia({ dia, setDia, versao, onAbrir, podeEditar, onNovo }: {
                 </div>
               )}
             </Card>
+            <FichaSapc id={fichaFila} onFechar={() => setFichaFila(null)} podeMarcar={podeEditar} onMudou={() => setRecarga((v) => v + 1)} />
             {impressao && <Impressao modo={impressao} dia={dia} d={d} onFim={() => setImpressao(null)} />}
           </>
         )}
