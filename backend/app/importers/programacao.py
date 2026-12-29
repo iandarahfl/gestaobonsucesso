@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from .leitura import codigo, data, norm, texto
 from .tipos import ErroImportacao, Resultado
+from ..relogio import hoje as hoje_local
 
 JANELA_ANTES, JANELA_DEPOIS = 1, 3
 ABA_CONTROLE = "INTERNACOES ELETIVAS"
@@ -217,7 +218,7 @@ def importar_programacao(db: Session, abas: dict[str, pd.DataFrame], imp: m.Impo
             ))
     if not linhas:
         raise ErroImportacao("Nenhum paciente encontrado nas abas da programação (cabeçalho com PRONTUÁRIO, PERFIL e REGULAÇÃO).")
-    ano, mes = datas_vistas.most_common(1)[0][0] if datas_vistas else (date.today().year, date.today().month)
+    ano, mes = datas_vistas.most_common(1)[0][0] if datas_vistas else (hoje_local().year, hoje_local().month)
     cobertas: set[date] = set()
     for nome_aba, df in abas.items():
         try:
@@ -381,7 +382,7 @@ def importar_controle(db: Session, abas: dict[str, pd.DataFrame], imp: m.Importa
 
 def conferir(db: Session, hoje: date | None = None) -> Counter:
     """Recalcula o desfecho automático de toda a programação a partir das internações do e-SUS."""
-    hoje = hoje or date.today()
+    hoje = hoje or hoje_local()
     progs = list(db.scalars(select(m.ProgramacaoInternacao)))
     if not progs:
         return Counter()

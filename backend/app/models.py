@@ -4,6 +4,7 @@ Cada fonte (SMSRio / e-SUS Report) alimenta sua própria tabela. As tabelas guar
 apenas as colunas usadas pelas telas (minimização de dados pessoais, LGPD).
 """
 
+from .relogio import agora  # noqa: F401  (usado nos defaults)
 from datetime import date, datetime
 from enum import StrEnum
 
@@ -52,8 +53,6 @@ class TipoImportacao(StrEnum):
     CONTROLE_ELETIVAS = "controle_eletivas"  # Controle de transferências, aba "Internações eletivas"
 
 
-def agora() -> datetime:
-    return datetime.now()
 
 
 # --------------------------------------------------------------------------- usuários

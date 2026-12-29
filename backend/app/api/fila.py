@@ -14,6 +14,7 @@ from ..deps import exigir, mascarar_nome, usuario_atual, ve_identificacao
 from ..schemas import ObservacaoCriar
 from .sapc import status_fila
 from .util import fim_do_mes, meses_ate, pagina
+from ..relogio import hoje as hoje_local
 
 router = APIRouter(prefix="/api/fila", tags=["fila cirúrgica"])
 
@@ -40,7 +41,7 @@ class Filtros:
         espera_min: int | None = None,
         espera_max: int | None = None,
     ):
-        self.recorte = recorte or date.today()
+        self.recorte = recorte or hoje_local()
         self.especialidade, self.procedimento, self.situacao = especialidade, procedimento, situacao
         self.prioridade, self.complexidade, self.sexo, self.ano_entrada = prioridade, complexidade, sexo, ano_entrada
         self.judicializada, self.cid, self.busca = judicializada, cid, busca
@@ -225,7 +226,7 @@ def pacientes(
         select(m.FilaObservacao.fila_id, func.count()).where(m.FilaObservacao.fila_id.in_(ids)).group_by(m.FilaObservacao.fila_id)
     ).all()) if ids else {}
     ident = ve_identificacao(u)
-    prontidao = status_fila(db, ids, date.today())
+    prontidao = status_fila(db, ids, hoje_local())
     res["itens"] = [
         {
             "id": r.id,
@@ -340,7 +341,7 @@ def ficha(fid: int, u: m.Usuario = Depends(usuario_atual), db: Session = Depends
     if not r:
         raise HTTPException(404, "Registro não encontrado.")
     ident = ve_identificacao(u)
-    hoje = date.today()
+    hoje = hoje_local()
     historico = db.scalars(select(m.FilaStatusHistorico).where(m.FilaStatusHistorico.fila_id == fid)
                            .order_by(m.FilaStatusHistorico.registrado_em)).all()
     resposta = {

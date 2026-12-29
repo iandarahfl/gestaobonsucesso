@@ -20,6 +20,7 @@ from ..importers.leitura import norm
 from ..importers.programacao import JANELA_DEPOIS, MOTIVOS_NAO_INTERNACAO, conferir
 from .sapc import status_fila
 from .util import fim_do_mes
+from ..relogio import agora as agora_local, hoje as hoje_local
 
 router = APIRouter(prefix="/api/sapc/programacao", tags=["sapc"])
 conferente = exigir(*m.PERFIS_SAPC)
@@ -47,7 +48,7 @@ FECHADOS = EFETIVOS | {D.NAO_INTERNOU.value}
 
 def _mes(mes: str | None) -> tuple[date, date]:
     try:
-        ano, mm = (int(x) for x in (mes or date.today().strftime("%Y-%m")).split("-"))
+        ano, mm = (int(x) for x in (mes or hoje_local().strftime("%Y-%m")).split("-"))
         return date(ano, mm, 1), fim_do_mes(ano, mm)
     except ValueError:
         raise HTTPException(422, "Mês no formato AAAA-MM.")
@@ -101,7 +102,7 @@ def _perfil_base(p: m.ProgramacaoInternacao) -> str:
 
 def _atualizar(db: Session) -> None:
     """Quem passou da janela de 3 dias sem internação vira 'não internou' (ou 'sem e-SUS')."""
-    limite = date.today() - timedelta(days=JANELA_DEPOIS)
+    limite = hoje_local() - timedelta(days=JANELA_DEPOIS)
     vencidos = db.scalars(select(m.ProgramacaoInternacao.id).where(
         m.ProgramacaoInternacao.desfecho_auto == D.AGUARDANDO.value, m.ProgramacaoInternacao.data_programada < limite).limit(1)).first()
     if vencidos:
@@ -133,7 +134,7 @@ def meta(_: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
 
 @router.get("/dia")
 def dia(data: date | None = None, tipo: str | None = None, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
-    d = data or date.today()
+    d = data or hoje_local()
     todos = _consulta(db, d, d)
     itens = [p for p in todos if not tipo or p.tipo == tipo]
     st = status_fila(db, [p.fila_id for p in itens if p.fila_id])
@@ -371,7 +372,7 @@ def salvar_conferencia(pid: int, c: Conferencia, u: m.Usuario = Depends(conferen
         setattr(p, k, v.strip() if isinstance(v, str) and v.strip() else (None if isinstance(v, str) else v))
     if p.desfecho != D.NAO_INTERNOU.value:
         p.motivo_nao_internacao = None
-    p.conferido_em, p.conferido_por_id = datetime.now(), u.id
+    p.conferido_em, p.conferido_por_id = agora_local(), u.id
     db.add(m.Auditoria(usuario_id=u.id, acao="conferencia_programacao", entidade="programacao_internacao", entidade_id=str(p.id),
                        detalhes={"antes": {k: v for k, v in antes.items() if v is not None},
                                  "depois": {k: getattr(p, k) for k in Conferencia.model_fields if getattr(p, k) is not None}}))
@@ -426,7 +427,7 @@ def _aplicar(db: Session, p: m.ProgramacaoInternacao, d: ProgSalvar) -> None:
     if d.fila_id and not f:
         raise HTTPException(422, "Solicitação da fila não encontrada.")
     if f:  # o que não foi preenchido vem da fila
-        hoje = date.today()
+        hoje = hoje_local()
         idade = (hoje.year - f.data_nascimento.year - ((hoje.month, hoje.day) < (f.data_nascimento.month, f.data_nascimento.day))) if f.data_nascimento else None
         padrao = dict(prontuario=f.prontuario, nome=f.nome, sexo=(f.sexo or "")[:1] or None, clinica=f.especialidade,
                       procedimento=f.procedimento, posicao_fila=f.ordem_fila, data_insercao_fila=f.data_entrada,
@@ -482,7 +483,7 @@ def opcoes(_: m.Usuario = Depends(usuario_atual)):
 def buscar_fila(q: str = Query(..., min_length=3), u: m.Usuario = Depends(conferente), db: Session = Depends(get_db)):
     from .sapc import _fila_atual
 
-    itens = sorted(_fila_atual(db, date.today(), busca=q), key=lambda f: (f.data_entrada or date.min))[:30]
+    itens = sorted(_fila_atual(db, hoje_local(), busca=q), key=lambda f: (f.data_entrada or date.min))[:30]
     st = status_fila(db, [f.id for f in itens])
     return {"itens": [{"id": f.id, "nome": f.nome, "prontuario": f.prontuario, "cns": f.cns, "procedimento": f.procedimento,
                        "especialidade": f.especialidade, "data_entrada": f.data_entrada, "posicao": f.ordem_fila,

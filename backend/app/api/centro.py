@@ -13,6 +13,7 @@ from .. import models as m
 from ..db import get_db
 from ..deps import mascarar_nome, usuario_atual, ve_identificacao
 from .util import pagina
+from ..relogio import hoje as hoje_local
 
 router = APIRouter(prefix="/api/centro", tags=["centro cirúrgico"])
 
@@ -33,7 +34,7 @@ class Filtros:
         complexidade: list[str] = Query(default=[]),
         busca: str | None = None,
     ):
-        hoje = date.today()
+        hoje = hoje_local()
         self.inicio = inicio or hoje.replace(day=1)
         self.fim = fim or hoje
         self.especialidade, self.sala, self.status, self.tipo = especialidade, sala, status, tipo

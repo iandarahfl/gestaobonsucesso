@@ -10,6 +10,7 @@ from .fontes import detectar_tipo, executar, separar_emergencia
 from .programacao import conferir, importar_controle, importar_programacao, ler_planilha_sapc
 from .leitura import ler_tabela
 from .tipos import ErroImportacao
+from ..relogio import agora as agora_local
 
 
 TIPOS_CONFERENCIA = {m.TipoImportacao.INTERNACOES, m.TipoImportacao.PROGRAMACAO, m.TipoImportacao.CONTROLE_ELETIVAS}
@@ -23,7 +24,7 @@ def _executar_registro(db: Session, tipo: m.TipoImportacao, bruto, nome_arquivo:
         arquivo_nome=nome_arquivo[:255],
         arquivo_sha256=sha,
         usuario_id=usuario.id if usuario else None,
-        referencia=referencia or datetime.now().replace(microsecond=0),
+        referencia=referencia or agora_local().replace(microsecond=0),
     )
     db.add(imp)
     db.flush()
@@ -43,7 +44,7 @@ def _executar_registro(db: Session, tipo: m.TipoImportacao, bruto, nome_arquivo:
                 f"Conferência da programação refeita: {c.get('internou', 0)} internaram, {c.get('leito_virtual', 0)} em leito virtual, "
                 f"{c.get('nao_internou', 0)} não internaram e {c.get('aguardando', 0) + c.get('sem_esus', 0)} aguardam o e-SUS.")
     imp.status = "concluida"
-    imp.concluido_em = datetime.now()
+    imp.concluido_em = agora_local()
     imp.linhas_lidas, imp.inseridas, imp.atualizadas = r.linhas_lidas, r.inseridas, r.atualizadas
     imp.removidas, imp.ignoradas = r.removidas, r.ignoradas
     imp.periodo_inicio, imp.periodo_fim = r.periodo_inicio, r.periodo_fim
