@@ -210,7 +210,7 @@ export default function Fila() {
               <Card titulo="Especialidades por ano de entrada" subtitulo="Pacientes em fila hoje, pelo ano em que entraram · clique numa célula para ver os pacientes"
                 className="largura-total" ampliavel
                 info="Cada linha é uma especialidade e cada coluna o ano de entrada na fila. Quanto mais escura a célula, mais pacientes. Total e % mostram o tamanho da especialidade na fila atual.">
-                {() => <MatrizAno r={r} onCelula={(esp, ano) => verCasos({ especialidade: [esp], ano_entrada: ano ? [String(ano)] : [] })} />}
+                {() => <MatrizAno r={r} onCelula={(esp, ano) => verCasos({ especialidade: esp ? [esp] : f.especialidade, ano_entrada: ano ? [String(ano)] : [] })} />}
               </Card>
               <Card titulo="Procedimentos mais demandados" subtitulo="Pacientes e participação na fila · clique para ver os casos" className="largura-total" ampliavel
                 info="Pacientes em fila por procedimento solicitado, com o percentual de cada um no total e a especialidade a que pertence."
@@ -527,7 +527,7 @@ function FichaPaciente({ id, onFechar, podeEscrever }: { id: number | null; onFe
 }
 
 /** Matriz especialidade × ano de entrada, com total, % e linha de total. */
-function MatrizAno({ r, onCelula }: { r: any; onCelula: (esp: string, ano: number | null) => void }) {
+function MatrizAno({ r, onCelula }: { r: any; onCelula: (esp: string | null, ano: number | null) => void }) {
   const { anos, linhas } = r.matriz_especialidade_ano;
   const soma = (l: any) => anos.reduce((t: number, a: number) => t + (l.valores[a] ?? 0), 0);
   const maior = Math.max(1, ...linhas.flatMap((l: any) => anos.map((a: number) => l.valores[a] ?? 0)));
@@ -551,13 +551,20 @@ function MatrizAno({ r, onCelula }: { r: any; onCelula: (esp: string, ano: numbe
                   </td>
                 );
               })}
-              <td className="matriz-total">{soma(l).toLocaleString("pt-BR")}</td>
+              <td className="matriz-total celula-clicavel" onClick={() => onCelula(l.especialidade, null)}>{soma(l).toLocaleString("pt-BR")}</td>
               <td className="muted">{Math.round((100 * soma(l)) / total)}%</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
-          <tr><td>Total</td>{anos.map((a: number) => <td key={a}>{totalAno(a) ? totalAno(a).toLocaleString("pt-BR") : "·"}</td>)}<td>{r.total.toLocaleString("pt-BR")}</td><td>100%</td></tr>
+          <tr>
+            <td>Total</td>
+            {anos.map((a: number) => (
+              <td key={a} className={totalAno(a) ? "celula-clicavel" : undefined} title={totalAno(a) ? `Ver os pacientes que entraram em ${a}` : undefined}
+                onClick={() => totalAno(a) && onCelula(null, a)}>{totalAno(a) ? totalAno(a).toLocaleString("pt-BR") : "·"}</td>
+            ))}
+            <td className="celula-clicavel" title="Ver todos os pacientes" onClick={() => onCelula(null, null)}>{r.total.toLocaleString("pt-BR")}</td><td>100%</td>
+          </tr>
         </tfoot>
       </table>
     </div>
