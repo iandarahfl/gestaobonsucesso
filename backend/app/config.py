@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     admin_password: str | None = None
     admin_name: str = "Superadmin"
     max_upload_mb: int = 120
+    # Chave do coletor automático (programa no computador do hospital que envia os relatórios). Mínimo 32 caracteres.
+    coletor_token: str | None = None
 
     @field_validator("database_url")
     @classmethod
