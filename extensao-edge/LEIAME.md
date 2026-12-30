@@ -12,5 +12,5 @@ Se o Edge não deixar ligar o modo de desenvolvedor, é bloqueio da TI: peça a 
 
 ## Usar
 1. Entre no e-SUS Report numa aba do Edge.
-2. Clique no ícone da extensão, escolha o período e clique em **Baixar**.
+2. Clique no ícone da extensão, escolha o período (o padrão é do 1º dia de dois meses atrás até hoje, para pegar as altas de quem internou antes) e clique em **Baixar**.
 3. Suba os arquivos de `Downloads\esus-report` na tela Importações do Gestão HGB.
