@@ -5,7 +5,9 @@ const CSV = BASE + "/consulta/index/download-csv/codigo_relatorio/HFB.internacao
 const $ = (id) => document.getElementById(id);
 const hoje = new Date();
 const iso = (d) => d.toISOString().slice(0, 10);
-$("de").value = `${hoje.getFullYear()}-01-01`;
+// Padrão: do 1º dia de dois meses atrás até hoje. Assim entram as altas de quem internou antes.
+const inicio = new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1);
+$("de").value = `${inicio.getFullYear()}-${String(inicio.getMonth() + 1).padStart(2, "0")}-01`;
 $("ate").value = iso(new Date(hoje.getTime() - hoje.getTimezoneOffset() * 60000));
 
 function log(texto, classe) {
