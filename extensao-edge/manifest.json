@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Gestão HGB - Baixar relatórios",
-  "version": "0.1.0",
-  "description": "Baixa o relatório de internação do e-SUS Report mês a mês para a pasta Downloads.",
+  "version": "0.2.0",
+  "description": "Baixa relatórios do e-SUS Report e mapeia as exportações do SMSRio para o Gestão HGB.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "Gestão HGB",
@@ -15,15 +15,22 @@
   "permissions": [
     "downloads",
     "scripting",
-    "tabs"
+    "tabs",
+    "storage",
+    "webRequest"
   ],
   "host_permissions": [
-    "http://esusreport.hfb.gov/*"
+    "http://esusreport.hfb.gov/*",
+    "https://web2.smsrio.org/*",
+    "https://*.smsrio.org/*"
   ],
   "icons": {
     "16": "icones/icone-16.png",
     "32": "icones/icone-32.png",
     "48": "icones/icone-48.png",
     "128": "icones/icone-128.png"
+  },
+  "background": {
+    "service_worker": "mapear.js"
   }
 }
