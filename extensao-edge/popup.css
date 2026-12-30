@@ -1,0 +1,9 @@
+body{font:13px "Segoe UI",sans-serif;width:300px;margin:12px;color:#2B403A}
+h1{font-size:16px;margin:0;color:#3D5950}.sub{margin:2px 0 10px;color:#6F9A87}
+label{display:flex;justify-content:space-between;align-items:center;margin:6px 0}
+input{font:inherit;padding:3px}
+button{width:100%;margin-top:8px;padding:7px;border:0;border-radius:6px;background:#3D5950;color:#fff;font-weight:600;cursor:pointer}
+button:disabled{background:#9db5aa;cursor:default}
+ol{padding-left:18px;margin:10px 0;max-height:220px;overflow:auto}
+li.ok{color:#2e7d32}li.erro{color:#b3261e}
+.nota{font-size:11px;color:#666}

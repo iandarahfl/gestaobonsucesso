@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Gestão HGB - Baixar relatórios",
+  "version": "0.1.0",
+  "description": "Baixa o relatório de internação do e-SUS Report mês a mês para a pasta Downloads.",
+  "action": { "default_popup": "popup.html", "default_title": "Gestão HGB" },
+  "permissions": ["downloads", "scripting", "tabs"],
+  "host_permissions": ["http://esusreport.hfb.gov/*"]
+}
