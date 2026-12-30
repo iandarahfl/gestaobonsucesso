@@ -1,6 +1,8 @@
+import hashlib
+import hmac
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -27,9 +29,12 @@ DESCRICOES = {
 }
 
 
+COLETOR = "Coletor automático"
+
+
 def _out(i: m.Importacao) -> ImportacaoOut:
     o = ImportacaoOut.model_validate(i)
-    o.usuario_nome = i.usuario.nome if i.usuario else None
+    o.usuario_nome = i.usuario.nome if i.usuario else (COLETOR if i.arquivo_nome.startswith("[coletor] ") else None)
     return o
 
 
@@ -80,3 +85,33 @@ async def enviar(
     except ErroImportacao as exc:
         raise HTTPException(422, str(exc))
     return _out(imp)
+
+
+def _coletor(x_coletor_token: str | None = Header(None)) -> None:
+    chave = get_settings().coletor_token
+    if not chave or len(chave) < 32:
+        raise HTTPException(503, "Coletor automático não configurado no servidor (variável COLETOR_TOKEN).")
+    if not x_coletor_token or not hmac.compare_digest(x_coletor_token.encode(), chave.encode()):
+        raise HTTPException(401, "Chave do coletor inválida.")
+
+
+@router.post("/coletor", status_code=201)
+async def enviar_coletor(
+    arquivo: UploadFile = File(...),
+    tipo: m.TipoImportacao | None = Form(None),
+    _: None = Depends(_coletor),
+    db: Session = Depends(get_db),
+):
+    """Envio feito pelo coletor automático. Arquivo idêntico a um já importado com sucesso é ignorado."""
+    conteudo = await arquivo.read()
+    if len(conteudo) > get_settings().max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"Arquivo maior que {get_settings().max_upload_mb} MB.")
+    sha = hashlib.sha256(conteudo).hexdigest()
+    igual = db.scalar(select(m.Importacao).where(m.Importacao.arquivo_sha256 == sha, m.Importacao.status == "concluida").limit(1))
+    if igual:
+        return {"repetido": True, "importacao": _out(igual).model_dump()}
+    try:
+        imp = importar_arquivo(db, conteudo, "[coletor] " + (arquivo.filename or "arquivo"), None, tipo, None, None)
+    except ErroImportacao as exc:
+        raise HTTPException(422, str(exc))
+    return {"repetido": False, "importacao": _out(imp).model_dump()}

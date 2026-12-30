@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     dara_base_url: str = "https://api.openai.com/v1/chat/completions"
     dara_model: str = "gpt-4o-mini"
     dara_timeout_sec: int = 20
+    # Chave do coletor automático (programa no computador do hospital que envia os relatórios). Mínimo 32 caracteres.
+    coletor_token: str | None = None
 
     @field_validator("database_url")
     @classmethod

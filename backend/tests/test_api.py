@@ -118,3 +118,16 @@ def test_gestao_de_usuarios(cliente):
     uid = r.json()["id"]
     assert cliente.patch(f"/api/usuarios/{uid}", json={"ativo": False}, headers=h).json()["ativo"] is False
     assert cliente.post("/api/auth/login", json={"email": "ana@exemplo.com", "senha": "12345678"}).status_code == 401
+
+
+def test_coletor_automatico(cliente, monkeypatch):
+    from app.config import get_settings
+    f = {"arquivo": ("internacao.csv", amostras.internacoes_csv())}
+    monkeypatch.setattr(get_settings(), "coletor_token", None)
+    assert cliente.post("/api/importacoes/coletor", files=f).status_code == 503
+    monkeypatch.setattr(get_settings(), "coletor_token", "c" * 40)
+    assert cliente.post("/api/importacoes/coletor", files=f, headers={"X-Coletor-Token": "errada"}).status_code == 401
+    r = cliente.post("/api/importacoes/coletor", files=f, headers={"X-Coletor-Token": "c" * 40})
+    assert r.status_code == 201 and not r.json()["repetido"] and r.json()["importacao"]["usuario_nome"] == "Coletor automático"
+    r = cliente.post("/api/importacoes/coletor", files={"arquivo": ("x.csv", amostras.internacoes_csv())}, headers={"X-Coletor-Token": "c" * 40})
+    assert r.json()["repetido"]
