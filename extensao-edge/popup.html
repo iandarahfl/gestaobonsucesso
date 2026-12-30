@@ -9,6 +9,13 @@
   <button id="baixar">Baixar</button>
   <ol id="log"></ol>
   <p class="nota">Entre no e-SUS Report antes. Os arquivos vão para Downloads\esus-report, um por mês.</p>
+  <hr>
+  <h2>SMSRio: mapear exportações</h2>
+  <p class="nota">Clique em Gravar, entre no SMSRio e exporte uma vez cada relatório (fila, salas, leitos, emergência, movimentação e impedimentos). Depois clique em Copiar mapa e cole na conversa com o Claude. Só grava endereços e nomes de campos, nunca dados de pacientes.</p>
+  <button id="gravar">Gravar</button>
+  <button id="copiar" class="sec">Copiar mapa (<span id="qtd">0</span>)</button>
+  <p id="msg" class="nota"></p>
   <script src="popup.js"></script>
+  <script src="popup-mapa.js"></script>
 </body>
 </html>
