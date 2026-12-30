@@ -3,7 +3,27 @@
   "name": "Gestão HGB - Baixar relatórios",
   "version": "0.1.0",
   "description": "Baixa o relatório de internação do e-SUS Report mês a mês para a pasta Downloads.",
-  "action": { "default_popup": "popup.html", "default_title": "Gestão HGB" },
-  "permissions": ["downloads", "scripting", "tabs"],
-  "host_permissions": ["http://esusreport.hfb.gov/*"]
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Gestão HGB",
+    "default_icon": {
+      "16": "icones/icone-16.png",
+      "32": "icones/icone-32.png",
+      "48": "icones/icone-48.png"
+    }
+  },
+  "permissions": [
+    "downloads",
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://esusreport.hfb.gov/*"
+  ],
+  "icons": {
+    "16": "icones/icone-16.png",
+    "32": "icones/icone-32.png",
+    "48": "icones/icone-48.png",
+    "128": "icones/icone-128.png"
+  }
 }
