@@ -95,3 +95,44 @@ def test_fila_quem_some_da_exportacao_sai_da_fila(db):
     importar_arquivo(db, amostras.fila(), "fila.xls")
     db.refresh(maria)
     assert maria.presente_ultima_importacao and maria.data_saida is None and maria.motivo_saida is None
+
+
+def _fila_lados(*linhas) -> bytes:
+    """Mesmo paciente, procedimento e data de entrada; muda só o lado e o status."""
+    base = ["700000000000009", "PEDRO TESTE", "1950-01-01", "MASCULINO", "", "1009", "DR A", "1", "405050372",
+            "FACOEMULSIFICACAO", "CIRURGIA OFTALMOLÓGICA", "2026-01-10", "100", "H25", "CATARATA", "SER", "NÃO", "VERDE"]
+    return amostras.html_xls([amostras.FILA_COLS] + [base + [lado, "MÉDIA", status, ""] for lado, status in linhas])
+
+
+EM_FILA, OPERADO = "EM FILA, AGUARDANDO CIRURGIA", "ENCERRAMENTO ADMINISTRATIVO POR CIRURGIA REALIZADA NO SERVIÇO"
+
+
+def test_fila_separa_os_dois_lados(db):
+    imp = importar_arquivo(db, _fila_lados(("DIREITO", OPERADO), ("ESQUERDO", EM_FILA)), "fila.xls")
+    assert imp.inseridas == 2
+    regs = {f.lateralidade: f.situacao for f in db.scalars(select(m.FilaCirurgica))}
+    assert regs == {"DIREITO": "encerrado", "ESQUERDO": "em_fila"}
+
+
+def test_fila_aproveita_registro_antigo_sem_lado_na_chave(db):
+    importar_arquivo(db, _fila_lados(("DIREITO", EM_FILA)), "fila.xls")
+    antigo = db.scalar(select(m.FilaCirurgica))
+    antigo.chave = antigo.chave.rsplit("|", 1)[0]  # formato anterior da chave
+    db.commit()
+    imp = importar_arquivo(db, _fila_lados(("ESQUERDO", EM_FILA), ("DIREITO", OPERADO)), "fila.xls")
+    assert (imp.inseridas, imp.atualizadas) == (1, 1)
+    db.refresh(antigo)
+    assert antigo.lateralidade == "DIREITO" and antigo.situacao == "encerrado"
+
+
+def test_fila_lado_corrigido_no_smsrio_mantem_a_solicitacao(db):
+    importar_arquivo(db, _fila_lados(("NÃO SE APLICA", EM_FILA)), "fila.xls")
+    imp = importar_arquivo(db, _fila_lados(("ESQUERDO", EM_FILA)), "fila.xls")
+    assert (imp.inseridas, imp.atualizadas) == (0, 1)
+    assert db.scalar(select(m.FilaCirurgica)).data_saida is None
+
+
+def test_fila_repetida_aberta_e_encerrada_continua_em_fila(db):
+    imp = importar_arquivo(db, _fila_lados(("DIREITO", OPERADO), ("DIREITO", EM_FILA)), "fila.xls")
+    f = db.scalar(select(m.FilaCirurgica))
+    assert f.situacao == "em_fila" and "ao mesmo tempo" in (imp.mensagem or "")

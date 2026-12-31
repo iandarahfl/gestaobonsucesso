@@ -88,7 +88,7 @@ Na tela **Importações**, arraste um ou mais arquivos. O tipo de relatório é 
 
 | Relatório | Origem | Como atualiza |
 |---|---|---|
-| Fila cirúrgica (`exportacao.xls`) | SMSRio | Atualiza por CNS + procedimento + data de entrada; quem some da exportação é marcado como fora da fila |
+| Fila cirúrgica (`exportacao.xls`) | SMSRio | Atualiza por CNS + procedimento + data de entrada + lateralidade; quem some da exportação é marcado como fora da fila |
 | Salas cirúrgicas (`ExtracaoPeriodoSalasCirurgicas`) | SMSRio | Substitui o período exportado |
 | Relação de leitos hospitalares e da emergência (`RelacaoLeitos`) | SMSRio | Foto do momento: cada importação vira um censo. Importe sempre no mesmo horário |
 | Histórico de movimentação (máx. 7 dias) | SMSRio | Atualiza por paciente + leito + entrada |
