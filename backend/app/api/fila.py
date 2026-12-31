@@ -1,7 +1,7 @@
 """Tela Fila Cirúrgica: indicadores, especialidades, pacientes em fila, saídas e ficha do paciente."""
 
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 from statistics import median
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -63,7 +63,36 @@ class Filtros:
         return q
 
 
+# "Em fila, aguardando melhora clínica (prazo até 180 dias)" não conta como fila (definição da chefia, 2026-12-31):
+# é acompanhado à parte até o status mudar no SMSRio.
+PRAZO_MELHORA_DIAS = 180
+AVISO_MELHORA_DIAS = 30
+
+
+def _limite_melhora(f: m.FilaCirurgica) -> date | None:
+    if f.situacao != "melhora_clinica" or not f.data_alteracao_status:
+        return None
+    return f.data_alteracao_status + timedelta(days=PRAZO_MELHORA_DIAS)
+
+
+def _em_melhora(f: m.FilaCirurgica, d: date) -> bool:
+    """Em acompanhamento de melhora clínica na data (hoje fora da fila, mas ainda sem encerramento)."""
+    return f.situacao == "melhora_clinica" and f.data_entrada <= d and f.data_saida is None and (
+        f.data_alteracao_status is None or f.data_alteracao_status <= d
+    )
+
+
+def _prazo_melhora(f: m.FilaCirurgica, d: date) -> str:
+    """vencido | vencendo | no_prazo | sem_data"""
+    limite = _limite_melhora(f)
+    if limite is None:
+        return "sem_data"
+    return "vencido" if limite < d else "vencendo" if limite <= d + timedelta(days=AVISO_MELHORA_DIAS) else "no_prazo"
+
+
 def _em_fila(f: m.FilaCirurgica, d: date) -> bool:
+    if f.situacao == "melhora_clinica" and (f.data_alteracao_status is None or f.data_alteracao_status <= d):
+        return False
     return f.data_entrada <= d and (f.data_saida is None or f.data_saida > d) and (
         f.situacao != "encerrado" or f.data_saida is not None
     )
@@ -112,10 +141,14 @@ def opcoes(_: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db))
         "prioridade": dist(F.prioridade),
         "complexidade": dist(F.complexidade),
         "sexo": dist(F.sexo),
-        "situacao": [{"valor": "em_fila", "rotulo": "Aguardando cirurgia"},
-                     {"valor": "melhora_clinica", "rotulo": "Aguardando melhora clínica"}],
         "ano_entrada": sorted({d.year for d in db.scalars(select(F.data_entrada))}),
     }
+
+
+def _resumo_melhora(regs: list[m.FilaCirurgica], d: date) -> dict:
+    prazos = Counter(_prazo_melhora(r, d) for r in regs)
+    return {"total": len(regs), **{k: prazos[k] for k in ("vencido", "vencendo", "no_prazo", "sem_data")},
+            "prazo_dias": PRAZO_MELHORA_DIAS, "aviso_dias": AVISO_MELHORA_DIAS}
 
 
 @router.get("/resumo")
@@ -162,8 +195,8 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
     return {
         "recorte": d,
         "total": len(fila),
-        "aguardando_cirurgia": sum(1 for r in fila if r.situacao != "melhora_clinica"),
-        "aguardando_melhora": sum(1 for r in fila if r.situacao == "melhora_clinica"),
+        "pacientes": len({r.cns or r.prontuario or r.nome for r in fila}),
+        "melhora_clinica": _resumo_melhora([r for r in todos if _em_melhora(r, d)], d),
         "entradas_antigas": {"ate_ano": corte_antigo,
                              "total": sum(1 for r in fila if r.data_entrada.year <= corte_antigo)},
         "sexo": dict(sexo),
@@ -237,6 +270,7 @@ def pacientes(
             "idade": _idade(r.data_nascimento, d),
             "sexo": r.sexo,
             "procedimento": r.procedimento,
+            "lateralidade": r.lateralidade,
             "especialidade": r.especialidade,
             "data_entrada": r.data_entrada,
             "espera_dias": _espera(r, d),
@@ -332,6 +366,55 @@ def saidas(
     }
 
 
+@router.get("/melhora-clinica")
+def melhora_clinica(f: Filtros = Depends(), u: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
+    """Acompanhamento do prazo de 180 dias, contado da última alteração de status no SMSRio (posição de hoje)."""
+    hoje = hoje_local()
+    regs = [r for r in _carregar(db, f) if _em_melhora(r, hoje)]
+    if f.ano_entrada:
+        regs = [r for r in regs if r.data_entrada.year in f.ano_entrada]
+    regs.sort(key=lambda r: (_limite_melhora(r) or date.min, r.data_entrada))  # sem data e mais atrasados primeiro
+    ids = [r.id for r in regs]
+    ultima: dict[int, m.FilaObservacao] = {}
+    if ids:
+        for o in db.scalars(select(m.FilaObservacao).options(selectinload(m.FilaObservacao.usuario))
+                            .where(m.FilaObservacao.fila_id.in_(ids)).order_by(m.FilaObservacao.criado_em)):
+            ultima[o.fila_id] = o
+    ident = ve_identificacao(u)
+    por_esp = defaultdict(Counter)
+    itens = []
+    for r in regs:
+        limite, prazo, o = _limite_melhora(r), _prazo_melhora(r, hoje), ultima.get(r.id)
+        por_esp[r.especialidade][prazo] += 1
+        por_esp[r.especialidade]["total"] += 1
+        itens.append({
+            "id": r.id,
+            "nome": r.nome if ident else mascarar_nome(r.nome),
+            "prontuario": r.prontuario if ident else None,
+            "cns": r.cns if ident else None,
+            "especialidade": r.especialidade,
+            "procedimento": r.procedimento,
+            "lateralidade": r.lateralidade,
+            "medico_solicitante": r.medico_solicitante,
+            "data_entrada": r.data_entrada,
+            "data_status": r.data_alteracao_status,
+            "limite": limite,
+            "dias_no_status": (hoje - r.data_alteracao_status).days if r.data_alteracao_status else None,
+            "dias_restantes": (limite - hoje).days if limite else None,
+            "prazo": prazo,
+            "ultima_observacao": o.texto if o else None,
+            "observacao_em": o.criado_em if o else None,
+            "observacao_por": o.usuario.nome if o and o.usuario else None,
+        })
+    return {
+        **_resumo_melhora(regs, hoje),
+        "sem_registro": sum(1 for i in ids if i not in ultima),
+        "por_especialidade": sorted(({"especialidade": e, "total": c["total"], "vencido": c["vencido"]}
+                                     for e, c in por_esp.items()), key=lambda x: (-x["vencido"], -x["total"])),
+        "itens": itens,
+    }
+
+
 @router.get("/{fid}")
 def ficha(fid: int, u: m.Usuario = Depends(usuario_atual), db: Session = Depends(get_db)):
     r = db.scalar(
@@ -371,6 +454,8 @@ def ficha(fid: int, u: m.Usuario = Depends(usuario_atual), db: Session = Depends
         "ordem_fila": r.ordem_fila,
         "status": r.status_origem,
         "situacao": r.situacao,
+        "melhora_limite": _limite_melhora(r),
+        "melhora_prazo": _prazo_melhora(r, hoje) if r.situacao == "melhora_clinica" else None,
         "motivo_saida": r.motivo_saida,
         "data_saida": r.data_saida,
         "espera_dias": ((r.data_saida or hoje) - r.data_entrada).days,

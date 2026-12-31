@@ -8,7 +8,7 @@ Migração inicial: `backend/alembic/versions/0001_estrutura_inicial.py`. Modelo
 - **importacoes**: tipo de relatório, arquivo, hash SHA-256, período de referência, linhas inseridas/atualizadas/ignoradas, usuário.
 
 ## Fila Cirúrgica
-- **fila_cirurgica**: uma linha por paciente + procedimento + data de entrada (`chave` única). Situação calculada (`em_fila`, `melhora_clinica`, `encerrado`) a partir do status do SMSRio, motivo de saída, prioridade, judicialização, complexidade, `presente_ultima_importacao`.
+- **fila_cirurgica**: uma linha por paciente + procedimento + data de entrada + lateralidade (`chave` única; olho direito e esquerdo são duas solicitações). Situação calculada (`em_fila`, `melhora_clinica`, `encerrado`) a partir do status do SMSRio, motivo de saída, prioridade, judicialização, complexidade, `presente_ultima_importacao`. `melhora_clinica` não conta como fila (nem no SAPC): é acompanhada na aba Melhora clínica, com prazo de 180 dias a partir da última alteração de status.
 - **fila_status_historico**: cada mudança de status vista entre importações.
 - **fila_observacoes**: anotações da chefia/atualização sobre o paciente.
 

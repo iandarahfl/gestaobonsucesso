@@ -88,7 +88,7 @@ def _grupos(fila_id: int, itens: dict[int, list[m.SapcItem]], cat: list[m.SapcCa
 
 def _fila_atual(db: Session, hoje: date, especialidade: list[str] | None = None, busca: str | None = None):
     F = m.FilaCirurgica
-    q = select(F).where(F.situacao != "encerrado", F.data_entrada <= hoje, or_(F.data_saida.is_(None), F.data_saida > hoje))
+    q = select(F).where(F.situacao == "em_fila", F.data_entrada <= hoje, or_(F.data_saida.is_(None), F.data_saida > hoje))
     if especialidade:
         q = q.where(F.especialidade.in_(especialidade))
     if busca:
