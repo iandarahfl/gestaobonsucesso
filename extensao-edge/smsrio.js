@@ -19,12 +19,14 @@ chrome.downloads.onCreated.addListener((item) => {
 
 // Coloca o arquivo em Downloads\smsrio\AAAA-MM-DD, com o relatório no começo do nome.
 chrome.downloads.onDeterminingFilename.addListener((item, sugerir) => {
-  if (renomear && doSmsrio(item) && item.byExtensionId !== chrome.runtime.id) {
-    const nome = (item.filename || "arquivo.xls").split(/[\\/]/).pop();
-    sugerir({ filename: `smsrio/${hojeIso()}/${renomear.id}-${nome}`, conflictAction: "overwrite" });
-    return;
-  }
-  sugerir();
+  if (!doSmsrio(item) || item.byExtensionId === chrome.runtime.id) { sugerir(); return; }
+  const nome = (item.filename || "arquivo.xls").split(/[\\/]/).pop();
+  chrome.storage.local.get("smsrioRenomear").then(({ smsrioRenomear: r }) => {
+    const id = (renomear && renomear.id) || (r && r.ate > Date.now() - 600000 ? r.id : null);
+    if (id) sugerir({ filename: `smsrio/${hojeIso()}/${id}-${nome}`, conflictAction: "overwrite" });
+    else sugerir();
+  });
+  return true;
 });
 
 async function nomeDoArquivo(id) {
@@ -35,6 +37,17 @@ async function nomeDoArquivo(id) {
     await dorme(500);
   }
   return "arquivo";
+}
+
+function rotulo(p) {
+  if (p.clicar) return `clicar em "${p.texto}"`;
+  if (p.esperar) return `esperar "${p.texto || p.esperar}"`;
+  if (p.sumir) return "esperar a tela carregar";
+  if (p.rede) return "esperar os dados";
+  if (p.selecionar) return `escolher ${p.opcao}`;
+  if (p.conferir) return `conferir ${p.opcao}`;
+  if (p.datas) return "preencher as datas";
+  return "passo";
 }
 
 async function status(lista) {
@@ -70,6 +83,12 @@ function passoNaPagina(passo) {
   if (passo.clicar) {
     const el = achar(passo.clicar, passo.texto);
     if (!el || el.disabled) return { ok: false };
+    el.scrollIntoView({ block: "center" });
+    const o = { bubbles: true, cancelable: true, view: window, button: 0 };
+    el.dispatchEvent(new PointerEvent("pointerdown", o));
+    el.dispatchEvent(new MouseEvent("mousedown", o));
+    el.dispatchEvent(new PointerEvent("pointerup", o));
+    el.dispatchEvent(new MouseEvent("mouseup", o));
     el.click();
     return { ok: true };
   }
@@ -148,19 +167,28 @@ async function baixarSmsrio(ids) {
         for (const [n, passo] of rel.passos.entries()) {
           const ultimo = n === rel.passos.length - 1;
           if (ultimo) {
-            chegou = new Promise((resolver, rejeitar) => {
-              downloadEsperado = { relatorio: rel, resolver };
-              renomear = rel;
-              setTimeout(() => rejeitar(new Error("o arquivo não chegou a tempo")), rel.espera * 1000);
-            });
-            chegou.catch(() => {});
-            lista[i].msg = "gerando o arquivo...";
-            await status(lista);
+            chegou = new Promise((resolver) => { downloadEsperado = { relatorio: rel, resolver }; });
+            renomear = rel;
+            await chrome.storage.local.set({ smsrioRenomear: { id: rel.id, ate: Date.now() + rel.espera * 1000 } });
           }
+          lista[i].msg = `passo ${n + 1} de ${rel.passos.length}: ${rotulo(passo)}`;
+          await status(lista);
           const r = await rodarPasso(aba.id, passo);
           if (r.aviso) aviso = r.aviso;
         }
-        const nome = await nomeDoArquivo(await chegou);
+        // Espera o arquivo fazendo uma chamada por segundo: sem isso o navegador
+        // desliga a extensão depois de 30 s parada e a espera se perde.
+        lista[i].msg = "clicado; esperando o SMSRio gerar o arquivo...";
+        await status(lista);
+        let idArquivo, pronto = false;
+        chegou.then((v) => { idArquivo = v; pronto = true; });
+        const limite = Date.now() + rel.espera * 1000;
+        while (!pronto) {
+          if (Date.now() > limite) throw new Error("clicou em exportar, mas o arquivo não chegou");
+          await chrome.storage.local.get("smsrioRenomear");
+          await dorme(1000);
+        }
+        const nome = await nomeDoArquivo(idArquivo);
         lista[i] = { ...lista[i], estado: "ok", msg: `baixado (${nome})` + (aviso ? ` — ${aviso}` : "") };
       } catch (e) {
         downloadEsperado = null;
@@ -190,4 +218,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
       .then((id) => esp.resolver(id))
       .catch(() => esp.resolver(null));
   }
+});
+
+// Se o navegador reiniciou a extensão no meio, não deixa a lista presa em "andamento".
+chrome.storage.local.get("smsrioStatus").then(({ smsrioStatus: l }) => {
+  if (!rodando && l && l.some((s) => s.estado === "andamento" || s.estado === "fila"))
+    status(l.map((s) => (s.estado === "andamento" || s.estado === "fila" ? { ...s, estado: "erro", msg: "interrompido: rode de novo" } : s)));
 });
