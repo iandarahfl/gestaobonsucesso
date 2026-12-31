@@ -30,10 +30,15 @@ async function gravando() {
   return (await chrome.storage.local.get("gravando")).gravando === true;
 }
 
-async function guardar(item) {
-  const { mapa = [] } = await chrome.storage.local.get("mapa");
-  mapa.push(item);
-  await chrome.storage.local.set({ mapa: mapa.slice(-MAX) });
+// Fila única: gravações simultâneas não podem sobrescrever umas às outras.
+let fila = Promise.resolve();
+function guardar(item) {
+  fila = fila.then(async () => {
+    const { mapa = [] } = await chrome.storage.local.get("mapa");
+    mapa.push(item);
+    await chrome.storage.local.set({ mapa: mapa.slice(-MAX) });
+  }).catch(() => {});
+  return fila;
 }
 
 const FILTRO = { urls: ["https://*.smsrio.org/*"] };
@@ -71,4 +76,10 @@ chrome.downloads.onCreated.addListener(async (d) => {
   if (!(await gravando())) return;
   let origem = d.url.startsWith("blob:") || d.url.startsWith("data:") ? d.url.split(":")[0] : new URL(d.url).host + new URL(d.url).pathname;
   await guardar({ hora: new Date().toISOString().slice(11, 19), download: origem, extensao: (d.filename || d.finalUrl || "").match(/\.\w{2,5}$/)?.[0] || "", pagina: d.referrer ? new URL(d.referrer).pathname + new URL(d.referrer).hash.split("?")[0] : "" });
+});
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.tipo === "gravacao") {
+    gravando().then((g) => g && guardar({ hora: new Date().toISOString().slice(11, 19), ...msg.item }));
+  }
 });

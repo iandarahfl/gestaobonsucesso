@@ -20,4 +20,4 @@ Se o Edge não deixar ligar o modo de desenvolvedor, é bloqueio da TI: peça a 
 2. Entre no SMSRio (login e reCAPTCHA são seus) e exporte uma vez cada relatório.
 3. Clique em **Parar de gravar** e em **Copiar mapa**, e cole na conversa.
 
-Grava só endereço, método, nomes de parâmetros e campos e o tipo da resposta. Não grava valores, cookies, cabeçalhos, conteúdo das respostas nem nada das telas de login.
+Grava endereço e método das requisições, os botões clicados (rótulo curto), os campos de filtro (valor só quando é data) e os nomes das colunas das respostas JSON. Não grava dados de pacientes, cookies, cabeçalhos, senhas nem nada das telas de login; cliques em células de tabela são ignorados.
