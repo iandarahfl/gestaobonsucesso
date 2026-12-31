@@ -7,5 +7,11 @@ window.addEventListener("message", (e) => {
 // Arquivo capturado durante a automação: vai para o service worker salvar.
 window.addEventListener("message", (e) => {
   if (e.source !== window || !e.data || e.data.__hgbArquivo !== 1) return;
-  chrome.runtime.sendMessage({ tipo: "arquivo", nome: e.data.nome, dataUrl: e.data.dataUrl }).catch(() => {});
+  // Em partes de 8 MB: uma mensagem só não comporta a fila (~45 MB).
+  const d = e.data.dataUrl, TAM = 8 * 1024 * 1024, n = Math.ceil(d.length / TAM) || 1;
+  const id = Date.now() + "-" + Math.random().toString(36).slice(2);
+  (async () => {
+    for (let i = 0; i < n; i++)
+      await chrome.runtime.sendMessage({ tipo: "arquivo-parte", id, i, n, nome: e.data.nome, parte: d.slice(i * TAM, (i + 1) * TAM) }).catch(() => {});
+  })();
 });

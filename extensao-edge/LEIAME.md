@@ -19,9 +19,14 @@ Se o Edge não deixar ligar o modo de desenvolvedor, é bloqueio da TI: peça a 
 1. Entre no SMSRio no mesmo navegador (login e reCAPTCHA são seus).
 2. Na extensão, marque os relatórios (fila, salas, leitos, emergência, movimentação, impedimentos) e clique em **Baixar selecionados**.
 3. A extensão abre uma aba, faz os mesmos cliques que você faria e fecha a aba no fim. O próprio SMSRio gera os arquivos, iguais aos da exportação manual.
-4. Os arquivos ficam em `Downloads\smsrio\AAAA-MM-DD\`. Suba todos em Importações.
+4. Os arquivos ficam em `Downloads\smsrio\AAAA-MM-DD\` (nome começa pelo relatório, ex.: `fila-exportacao.xls`). Suba todos em Importações.
 
 Observações: a fila sai com status TODOS (histórico completo, que o sistema precisa) e leva 1 a 2 minutos; salas sai com o período padrão da tela (mês atual); movimentação usa os últimos 7 dias.
 
 ## Para incluir um relatório novo
 Acrescente um item em `relatorios.js` (endereço da tela e os passos: esperar, clicar, datas). Para mapear uma tela nova, use "Mapear exportações (suporte)" no fim da extensão: grava os botões clicados, os campos de filtro (valor só quando é data) e os nomes das colunas. Não grava dados de pacientes, cookies, senhas nem nada das telas de login.
+
+## Notas técnicas
+- Não use `chrome.downloads.onDeterminingFilename`: com ele registrado, o Chrome ignora o `filename` de `downloads.download` e tudo sai como "download".
+- Os arquivos do SMSRio são capturados na página (blob/data), montados no documento offscreen e salvos pela API de downloads. Isso também evita a trava de "vários downloads automáticos" do navegador.
+- A espera do arquivo faz uma chamada por segundo para o service worker não ser desligado (30 s parado).

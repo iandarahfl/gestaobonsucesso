@@ -7,27 +7,41 @@ const hojeIso = () => { const d = new Date(); return new Date(d.getTime() - d.ge
 let downloadEsperado = null; // { relatorio, resolver }
 
 const doSmsrio = (item) => item.url.startsWith("blob:https://web2.smsrio.org") || item.url.startsWith("data:");
-let renomear = null; // relatório cujo arquivo deve ir para a pasta smsrio
 
-// Avisa a automação assim que o SMSRio começa a baixar o arquivo.
+// Se a captura falhar e a página baixar por conta própria, a automação segue mesmo assim.
 chrome.downloads.onCreated.addListener((item) => {
   const esp = downloadEsperado;
-  if (!esp || !doSmsrio(item)) return;
+  if (!esp || !doSmsrio(item) || item.byExtensionId === chrome.runtime.id) return;
   downloadEsperado = null;
   esp.resolver(item.id);
 });
 
-// Coloca o arquivo em Downloads\smsrio\AAAA-MM-DD, com o relatório no começo do nome.
-chrome.downloads.onDeterminingFilename.addListener((item, sugerir) => {
-  if (!doSmsrio(item) || item.byExtensionId === chrome.runtime.id) { sugerir(); return; }
-  const nome = (item.filename || "arquivo.xls").split(/[\\/]/).pop();
-  chrome.storage.local.get("smsrioRenomear").then(({ smsrioRenomear: r }) => {
-    const id = (renomear && renomear.id) || (r && r.ate > Date.now() - 600000 ? r.id : null);
-    if (id) sugerir({ filename: `smsrio/${hojeIso()}/${id}-${nome}`, conflictAction: "overwrite" });
-    else sugerir();
-  });
-  return true;
-});
+// Salvamento: o arquivo capturado na página chega em partes, é montado no documento
+// offscreen (que pode criar blob) e salvo pela API de downloads com nome e pasta definidos aqui.
+// Não usar onDeterminingFilename: com ele o Chrome ignora o nome pedido em downloads.download.
+let criandoOffscreen = null;
+async function garantirOffscreen() {
+  if (await chrome.offscreen.hasDocument()) return;
+  criandoOffscreen = criandoOffscreen || chrome.offscreen.createDocument({ url: "offscreen.html", reasons: ["BLOBS"], justification: "Montar os arquivos baixados do SMSRio" }).catch(() => {});
+  await criandoOffscreen;
+  criandoOffscreen = null;
+}
+
+async function salvarCapturado(msg) {
+  const esp = downloadEsperado;
+  await garantirOffscreen();
+  const r = await chrome.runtime.sendMessage({ alvo: "offscreen", ...msg });
+  if (!r || !r.url) return; // ainda faltam partes
+  if (!esp) return;
+  downloadEsperado = null;
+  const nome = String(msg.nome || "arquivo.xls").replace(/[^\w.\- ]/g, "_");
+  try {
+    const id = await chrome.downloads.download({ url: r.url, filename: `smsrio/${hojeIso()}/${esp.relatorio.id}-${nome}`, conflictAction: "overwrite" });
+    esp.resolver(id);
+  } catch (e) {
+    esp.resolver(null);
+  }
+}
 
 async function nomeDoArquivo(id) {
   if (id === null) return "arquivo";
@@ -168,8 +182,6 @@ async function baixarSmsrio(ids) {
           const ultimo = n === rel.passos.length - 1;
           if (ultimo) {
             chegou = new Promise((resolver) => { downloadEsperado = { relatorio: rel, resolver }; });
-            renomear = rel;
-            await chrome.storage.local.set({ smsrioRenomear: { id: rel.id, ate: Date.now() + rel.espera * 1000 } });
           }
           lista[i].msg = `passo ${n + 1} de ${rel.passos.length}: ${rotulo(passo)}`;
           await status(lista);
@@ -185,7 +197,7 @@ async function baixarSmsrio(ids) {
         const limite = Date.now() + rel.espera * 1000;
         while (!pronto) {
           if (Date.now() > limite) throw new Error("clicou em exportar, mas o arquivo não chegou");
-          await chrome.storage.local.get("smsrioRenomear");
+          await chrome.storage.local.get("smsrioStatus");
           await dorme(1000);
         }
         const nome = await nomeDoArquivo(idArquivo);
@@ -209,15 +221,7 @@ async function baixarSmsrio(ids) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
   if (msg && msg.tipo === "smsrio-baixar") { baixarSmsrio(msg.ids); responder({ ok: true }); }
-  if (msg && msg.tipo === "arquivo") {
-    const esp = downloadEsperado;
-    if (!esp) return;
-    downloadEsperado = null;
-    const nome = String(msg.nome || "arquivo.xls").replace(/[^\w.\- ]/g, "_");
-    chrome.downloads.download({ url: msg.dataUrl, filename: `smsrio/${hojeIso()}/${esp.relatorio.id}-${nome}`, conflictAction: "overwrite" })
-      .then((id) => esp.resolver(id))
-      .catch(() => esp.resolver(null));
-  }
+  if (msg && msg.tipo === "arquivo-parte") salvarCapturado(msg);
 });
 
 // Se o navegador reiniciou a extensão no meio, não deixa a lista presa em "andamento".
