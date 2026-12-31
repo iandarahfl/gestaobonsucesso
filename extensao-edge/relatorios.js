@@ -60,6 +60,7 @@ const RELATORIOS_SMSRIO = [
       { sumir: "div.loading", max: 120 },
       { esperar: ".busca-movimentacao button", texto: "Pesquisar" },
       { datas: ".busca-movimentacao .vdp-datepicker", dias: 7 },
+      { conferirDatas: ".busca-movimentacao .vdp-datepicker", dias: 7, max: 20 },
       { clicar: ".busca-movimentacao button", texto: "Pesquisar" },
       { rede: true, max: 120 },
       { esperar: ".busca-movimentacao button", texto: "Exportar" },
