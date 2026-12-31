@@ -33,6 +33,8 @@ const ROTULO_ATALHO: Record<string, (v: string) => string> = {
   espera_max: (v) => `espera até ${v} dias`,
 };
 
+/** Lado da cirurgia, para diferenciar solicitações do mesmo paciente (ex.: catarata em cada olho). */
+const lado = (l?: string | null) => (l && /^(direito|esquerdo|ambos)$/i.test(l) ? ` (${l.toLowerCase()})` : "");
 const tomPrioridade = (p?: string) => (p === "VERMELHO" ? "perigo" : p === "AMARELO" ? "alerta" : p === "VERDE" ? "ok" : "neutro");
 
 export default function Fila() {
@@ -147,8 +149,8 @@ export default function Fila() {
           {r && (
             <>
               <div className="grade-kpi grade-kpi-fila">
-                <Kpi tom="hero" rotulo="Pacientes em fila" valor={int(r.total)} detalhe="Solicitações em fila no recorte"
-                  info="Solicitações com status de espera (aguardando cirurgia ou melhora clínica) na data do recorte, com os filtros aplicados."
+                <Kpi tom="hero" rotulo="Solicitações em fila" valor={int(r.total)} detalhe={`de ${int(r.pacientes)} pacientes`}
+                  info="Solicitações com status de espera (aguardando cirurgia ou melhora clínica) na data do recorte, com os filtros aplicados. Um paciente com mais de uma cirurgia pedida, ou com os dois lados, conta uma vez em cada solicitação."
                   extra={<>
                     <Sparkline valores={r.evolucao.slice(-meses).map((e: any) => e.total)} />
                     <BarraDividida classe="bd-hero" a={{ rotulo: "Cirurgia", valor: r.aguardando_cirurgia }} b={{ rotulo: "Melhora clínica", valor: r.aguardando_melhora }} />
@@ -292,7 +294,7 @@ export default function Fila() {
                                   {p.situacao === "melhora_clinica" && <Chip tom="alerta">Melhora clínica</Chip>}
                                 </span>
                               </td>
-                              <td className="trunc col-proc" data-rotulo="Procedimento" title={p.procedimento}>{p.procedimento}</td>
+                              <td className="trunc col-proc" data-rotulo="Procedimento" title={p.procedimento + lado(p.lateralidade)}>{p.procedimento}{lado(p.lateralidade)}</td>
                               <td className="sem-quebra col-esp" data-rotulo="Especialidade" title={p.especialidade}>{abreviaEsp(p.especialidade)}</td>
                               <td className="col-entrada sem-quebra" data-rotulo="Entrada">{data(p.data_entrada)} <Chip tom={p.espera_dias > 365 ? "perigo" : p.espera_dias > 180 ? "alerta" : "neutro"}>{int(p.espera_dias)} d</Chip></td>
                               <td className="col-prio" data-rotulo="Prioridade" title={p.prioridade ?? undefined}>{!p.prioridade || p.prioridade === "SEM INFORMAÇÃO" ? <span className="muted">—</span> : <Chip tom={tomPrioridade(p.prioridade)}>{p.prioridade}</Chip>}</td>

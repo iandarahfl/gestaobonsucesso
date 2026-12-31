@@ -114,7 +114,7 @@ class Importacao(Base):
 
 
 class FilaCirurgica(Base):
-    """Uma solicitação da fila cirúrgica (chave: CNS + código do procedimento + data de entrada)."""
+    """Uma solicitação da fila cirúrgica (chave: CNS + código do procedimento + data de entrada + lateralidade)."""
 
     __tablename__ = "fila_cirurgica"
 

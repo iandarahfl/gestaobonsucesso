@@ -162,6 +162,7 @@ def resumo(f: Filtros = Depends(), _: m.Usuario = Depends(usuario_atual), db: Se
     return {
         "recorte": d,
         "total": len(fila),
+        "pacientes": len({r.cns or r.prontuario or r.nome for r in fila}),
         "aguardando_cirurgia": sum(1 for r in fila if r.situacao != "melhora_clinica"),
         "aguardando_melhora": sum(1 for r in fila if r.situacao == "melhora_clinica"),
         "entradas_antigas": {"ate_ano": corte_antigo,
@@ -237,6 +238,7 @@ def pacientes(
             "idade": _idade(r.data_nascimento, d),
             "sexo": r.sexo,
             "procedimento": r.procedimento,
+            "lateralidade": r.lateralidade,
             "especialidade": r.especialidade,
             "data_entrada": r.data_entrada,
             "espera_dias": _espera(r, d),

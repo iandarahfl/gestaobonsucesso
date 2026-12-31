@@ -89,13 +89,46 @@ def classificar_status_fila(status: str) -> tuple[str, str | None]:
     return "em_fila", None
 
 
+def _base_chave(chave: str) -> str:
+    """Parte da chave sem a lateralidade (paciente | procedimento | data de entrada)."""
+    return "|".join(chave.split("|")[:3])
+
+
+def _casar_fila(existentes: dict[str, m.FilaCirurgica], linhas: dict[str, pd.Series]) -> dict[str, m.FilaCirurgica]:
+    """Liga cada chave da planilha ao registro já gravado.
+
+    Além da chave exata, aproveita o registro do mesmo paciente, procedimento e data gravado sem a lateralidade
+    na chave (formato antigo) ou com a lateralidade corrigida depois no SMSRio. Assim as observações, os checks
+    do SAPC e o histórico continuam na mesma solicitação.
+    """
+    casados = {k: existentes[k] for k in linhas if k in existentes}
+    livres: dict[str, list[m.FilaCirurgica]] = {}
+    for k, f in existentes.items():
+        if k not in linhas:
+            livres.setdefault(_base_chave(k), []).append(f)
+    for mesmo_lado in (True, False):
+        for k, row in linhas.items():
+            if k in casados:
+                continue
+            candidatos = livres.get(_base_chave(k), [])
+            lado = norm(_col(row, "Lateralidade"))
+            f = next((c for c in candidatos if not mesmo_lado or norm(c.lateralidade) == lado), None)
+            if f is not None:
+                candidatos.remove(f)
+                casados[k] = f
+    return casados
+
+
 def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Resultado:
     df = com_cabecalho(bruto, ASSINATURAS[m.TipoImportacao.FILA])
     r = Resultado(linhas_lidas=len(df))
     existentes = {f.chave: f for f in db.scalars(select(m.FilaCirurgica))}
-    vistos: set[str] = set()
     sem_dados = repetidas = 0
 
+    # A lateralidade faz parte da chave: olho direito e olho esquerdo, pedidos no mesmo dia, são duas solicitações.
+    linhas: dict[str, pd.Series] = {}
+    abertas: dict[str, bool] = {}
+    conflito: set[str] = set()
     for _, row in df.iterrows():
         cns = codigo(_col(row, "CNS"))
         cod = codigo(_col(row, "Cod. do Procedimento"))
@@ -106,12 +139,26 @@ def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Result
             sem_dados += 1
             continue
         pront = codigo(_col(row, "Prontuario"))
-        chave = f"{cns or 'P' + (pront or norm(nome))}|{cod}|{entrada.isoformat()}"
-        if chave in vistos:
+        chave = f"{cns or 'P' + (pront or norm(nome))}|{cod}|{entrada.isoformat()}|{norm(_col(row, 'Lateralidade'))[:14]}"
+        aberta = classificar_status_fila(texto(_col(row, "Status")) or "SEM STATUS")[0] != "encerrado"
+        if chave in linhas:
             r.ignoradas += 1
             repetidas += 1
-            continue
-        vistos.add(chave)
+            if aberta != abertas[chave]:
+                conflito.add(chave)
+            # enquanto o SMSRio mantiver uma delas aberta, o paciente continua em fila
+            if not aberta or abertas[chave]:
+                continue
+        linhas[chave], abertas[chave] = row, aberta
+    casados = _casar_fila(existentes, linhas)
+    vistos = {id(f) for f in casados.values()}
+
+    for chave, row in linhas.items():
+        cns = codigo(_col(row, "CNS"))
+        cod = codigo(_col(row, "Cod. do Procedimento"))
+        entrada = data(_col(row, "Data de Entrada"))
+        nome = texto(_col(row, "Nome"))
+        pront = codigo(_col(row, "Prontuario"))
         status = texto(_col(row, "Status")) or "SEM STATUS"
         situacao, motivo = classificar_status_fila(status)
         alteracao = data(_col(row, "Data de alteração do Status", "Data de alteracao do Status"))
@@ -150,7 +197,7 @@ def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Result
             presente_ultima_importacao=True,
             importacao_id=imp.id,
         )
-        atual = existentes.get(chave)
+        atual = casados.get(chave)
         if atual is None:
             atual = m.FilaCirurgica(chave=chave, **valores)
             db.add(atual)
@@ -162,6 +209,7 @@ def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Result
             if atual.status_origem != status:
                 db.add(m.FilaStatusHistorico(fila_id=atual.id, status_anterior=atual.status_origem,
                                              status_novo=status, data_alteracao=alteracao, importacao_id=imp.id))
+            atual.chave = chave
             for k, v in valores.items():
                 setattr(atual, k, v)
             r.atualizadas += 1
@@ -169,7 +217,7 @@ def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Result
     # A exportação do SMSRio traz o histórico inteiro (abertas e encerradas). Quem some dela foi excluído ou
     # refeito no SMSRio (ex.: data de entrada corrigida): sai da fila na data da importação, sem contar como saída.
     hoje = (imp.iniciado_em or agora_local()).date()
-    ausentes = [f for k, f in existentes.items() if k not in vistos and (f.presente_ultima_importacao or f.data_saida is None)]
+    ausentes = [f for f in existentes.values() if id(f) not in vistos and (f.presente_ultima_importacao or f.data_saida is None)]
     # planilha parcial (filtrada por especialidade, por exemplo): só marca, não tira ninguém da fila
     parcial = len(ausentes) > max(50, 0.1 * len(existentes))
     if parcial:
@@ -185,8 +233,11 @@ def importar_fila(db: Session, bruto: pd.DataFrame, imp: m.Importacao) -> Result
     if ausentes and not parcial:
         r.avisos.append(f"{len(ausentes)} solicitação(ões) não vieram nesta planilha (excluídas ou refeitas no SMSRio) "
                         "e saíram da fila.")
+    if conflito:
+        r.avisos.append(f"{len(conflito)} solicitação(ões) aparecem no SMSRio ao mesmo tempo em fila e encerradas (mesmo paciente, "
+                        "procedimento, lado e data de entrada). Foram mantidas em fila até a correção no SMSRio.")
     if repetidas:
-        r.avisos.append(f"{repetidas} linhas repetidas (mesmo paciente, procedimento e data de entrada) foram contadas uma vez.")
+        r.avisos.append(f"{repetidas} linhas repetidas (mesmo paciente, procedimento, lado e data de entrada) foram contadas uma vez.")
     if sem_dados:
         r.avisos.append(f"{sem_dados} linhas sem procedimento, data de entrada ou identificação do paciente foram ignoradas.")
     return r
