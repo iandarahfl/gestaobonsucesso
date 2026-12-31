@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, podeObservar, podeSapc } from "../api";
 import { ChecksSapc, FichaSapc } from "../components/Sapc";
 import { useAuth } from "../auth";
@@ -9,13 +9,12 @@ import { DaraFilterValue, DaraSeriesSummary, DaraSnapshot, requestDaraAction, su
 import { data, dataHora, hojeISO, inicioMesesAtras, int, mes, pct } from "../fmt";
 import { useApi } from "../hooks";
 
-type Aba = "geral" | "especialidades" | "pacientes" | "saidas";
+type Aba = "geral" | "especialidades" | "pacientes" | "melhora" | "saidas";
 
 const FILTROS_VAZIOS = {
   recorte: hojeISO(),
   especialidade: [] as string[],
   procedimento: [] as string[],
-  situacao: [] as string[],
   prioridade: [] as string[],
   complexidade: [] as string[],
   sexo: [] as string[],
@@ -293,7 +292,7 @@ export default function Fila() {
         }
       />
       <Abas<Aba>
-        abas={[["geral", "Visão geral"], ["especialidades", "Especialidades e procedimentos"], ["pacientes", "Pacientes em fila"], ["saidas", "Saídas"]]}
+        abas={[["geral", "Visão geral"], ["especialidades", "Especialidades e procedimentos"], ["pacientes", "Pacientes em fila"], ["melhora", "Melhora clínica"], ["saidas", "Saídas"]]}
         ativa={aba}
         onChange={(a) => { setAba(a); setPagina(1); }}
       />
@@ -301,7 +300,6 @@ export default function Fila() {
         <div className="filtros">
           <Campo rotulo="Recorte da fila"><input type="date" value={f.recorte} onChange={(e) => muda("recorte", e.target.value)} /></Campo>
           <Multi rotulo="Especialidade" opcoes={o.especialidade ?? []} valor={f.especialidade} onChange={(v) => muda("especialidade", v)} />
-          <Multi rotulo="Status" opcoes={o.situacao ?? []} valor={f.situacao} onChange={(v) => muda("situacao", v)} />
           <Multi rotulo="Ano de entrada" opcoes={(o.ano_entrada ?? []).map(String)} valor={f.ano_entrada} onChange={(v) => muda("ano_entrada", v)} />
           <Multi rotulo="Procedimento" opcoes={o.procedimento ?? []} valor={f.procedimento} onChange={(v) => muda("procedimento", v)} />
           <Multi rotulo="Prioridade" opcoes={o.prioridade ?? []} valor={f.prioridade} onChange={(v) => muda("prioridade", v)} />
@@ -323,14 +321,16 @@ export default function Fila() {
             <>
               <div className="grade-kpi grade-kpi-fila">
                 <Kpi tom="hero" rotulo="Solicitações em fila" valor={int(r.total)} detalhe={`de ${int(r.pacientes)} pacientes`}
-                  info="Solicitações com status de espera (aguardando cirurgia ou melhora clínica) na data do recorte, com os filtros aplicados. Um paciente com mais de uma cirurgia pedida, ou com os dois lados, conta uma vez em cada solicitação."
+                  info="Solicitações com status de espera em fila, aguardando cirurgia, na data do recorte, com os filtros aplicados. Um paciente com mais de uma cirurgia pedida, ou com os dois lados, conta uma vez em cada solicitação."
                   extra={<>
                     <Sparkline valores={r.evolucao.slice(-meses).map((e: any) => e.total)} />
-                    <BarraDividida classe="bd-hero" a={{ rotulo: "Cirurgia", valor: r.aguardando_cirurgia }} b={{ rotulo: "Melhora clínica", valor: r.aguardando_melhora }} />
                   </>} />
                 <Kpi tom="alerta" rotulo={`Entradas até ${r.entradas_antigas.ate_ano}`} valor={int(r.entradas_antigas.total)} detalhe={`${pct(r.total ? (100 * r.entradas_antigas.total) / r.total : null)} da fila atual`}
                   info={`Pacientes ainda em fila que entraram até ${r.entradas_antigas.ate_ano}. Mostra o estoque antigo que precisa de atenção.`}
                   acao={r.entradas_antigas.total ? { onClick: () => verCasos({ ano_entrada: (o.ano_entrada ?? []).filter((a: number) => a <= r.entradas_antigas.ate_ano).map(String) }) } : undefined} />
+                <Kpi tom={r.melhora_clinica.vencido ? "alerta" : undefined} rotulo="Em melhora clínica" valor={int(r.melhora_clinica.total)} detalhe={`${int(r.melhora_clinica.vencido)} com prazo vencido`}
+                  info={`Solicitações com status "em fila, aguardando melhora clínica". Não entram nos números da fila: têm ${r.melhora_clinica.prazo_dias} dias, a partir da mudança de status, para voltar à fila ou ser encerradas no SMSRio.`}
+                  acao={r.melhora_clinica.total ? { onClick: () => setAba("melhora") } : undefined} />
                 <Kpi rotulo="Distribuição por sexo" valor={int((r.sexo?.Masculino ?? 0) + (r.sexo?.Feminino ?? 0))} detalhe="Sexo informado"
                   info="Pacientes em fila com sexo informado no SMSRio, divididos entre homens e mulheres."
                   extra={<BarraDividida classe="bd-sexo" a={{ rotulo: "H", valor: r.sexo?.Masculino ?? 0 }} b={{ rotulo: "M", valor: r.sexo?.Feminino ?? 0 }} />} />
@@ -464,7 +464,6 @@ export default function Fila() {
                                   <span className={`etiqueta sexo-${p.sexo?.[0] ?? "x"}`}>{p.sexo?.[0] === "M" ? "H" : p.sexo?.[0] === "F" ? "M" : "—"}</span>
                                   <span>{p.idade ?? "—"} anos</span>
                                   {p.judicializada && <Chip tom="perigo">Judicial</Chip>}
-                                  {p.situacao === "melhora_clinica" && <Chip tom="alerta">Melhora clínica</Chip>}
                                 </span>
                               </td>
                               <td className="trunc col-proc" data-rotulo="Procedimento" title={p.procedimento + lado(p.lateralidade)}>{p.procedimento}{lado(p.lateralidade)}</td>
@@ -497,6 +496,8 @@ export default function Fila() {
           </Estado>
         </Card>
       )}
+
+      {aba === "melhora" && <MelhoraClinica params={params} onFicha={setFichaId} aberta={fichaId !== null} />}
 
       {aba === "saidas" && (
         <>
@@ -667,7 +668,8 @@ function FichaPaciente({ id, onFechar, podeEscrever }: { id: number | null; onFe
               ["CID", `${p.cid ?? ""} ${p.cid_descricao ? "· " + p.cid_descricao : ""}`], ["Prioridade", p.prioridade],
               ["Complexidade", p.complexidade], ["Risco cirúrgico", p.risco_cirurgico], ["Judicializado", p.judicializada ? "Sim" : "Não"],
               ["Regulação", `${p.regulacao ?? "—"} ${p.codigo_regulacao ?? ""}`], ["Médico solicitante", p.medico_solicitante],
-              ["Status no SMSRio", p.status], ["Data de saída", data(p.data_saida)],
+              ["Status no SMSRio", p.status],
+              ...(p.melhora_limite ? [["Prazo da melhora clínica", `${data(p.melhora_limite)}${p.melhora_prazo === "vencido" ? " (vencido)" : ""}`] as [string, string]] : []), ["Data de saída", data(p.data_saida)],
             ]} />
             <h4>Identificação e contato</h4>
             <Detalhe itens={[["CNS", p.cns], ["Prontuário", p.prontuario], ["Idade", p.idade !== null ? `${p.idade} anos` : null], ["Sexo", p.sexo],
@@ -699,6 +701,70 @@ function FichaPaciente({ id, onFechar, podeEscrever }: { id: number | null; onFe
         )}
       </Estado>
     </Gaveta>
+  );
+}
+
+const PRAZOS: Record<string, [string, "perigo" | "alerta" | "ok" | "neutro"]> = {
+  vencido: ["Prazo vencido", "perigo"], vencendo: ["Vence em até 30 dias", "alerta"], no_prazo: ["No prazo", "ok"], sem_data: ["Sem data", "neutro"],
+};
+
+/** Acompanhamento de quem está fora da fila aguardando melhora clínica (prazo de 180 dias para mudar o status). */
+function MelhoraClinica({ params, onFicha, aberta }: { params: Record<string, any>; onFicha: (id: number) => void; aberta: boolean }) {
+  const [prazo, setPrazo] = useState("");
+  const [estavaAberta, setEstavaAberta] = useState(false);
+  const lista = useApi<any>("/fila/melhora-clinica", params);
+  useEffect(() => { // ao fechar a ficha, traz a observação recém-registrada
+    if (estavaAberta && !aberta) lista.recarregar();
+    setEstavaAberta(aberta);
+  }, [aberta]);
+  const d = lista.dados;
+  const itens = d ? d.itens.filter((i: any) => !prazo || i.prazo === prazo) : [];
+  const filtro = (k: string) => (d[k] ? { onClick: () => setPrazo(prazo === k ? "" : k) } : undefined);
+  const exportar = () => baixarCsv(`melhora-clinica-${hojeISO()}.csv`, itens.map((i: any) => ({
+    Situação: PRAZOS[i.prazo][0], Nome: i.nome, Prontuário: i.prontuario, CNS: i.cns ? `="${i.cns}"` : "", Especialidade: i.especialidade,
+    Procedimento: i.procedimento + lado(i.lateralidade), "Médico solicitante": i.medico_solicitante, "Data de entrada": data(i.data_entrada),
+    "Em melhora clínica desde": data(i.data_status), "Dias no status": i.dias_no_status, "Prazo final": data(i.limite),
+    "Último registro": i.ultima_observacao, "Registrado em": i.observacao_em ? dataHora(i.observacao_em) : "",
+  })));
+  return (
+    <Estado carregando={lista.carregando && !d} erro={lista.erro}>
+      {d && (
+        <>
+          <div className="grade-kpi">
+            <Kpi tom="destaque" rotulo="Em melhora clínica" valor={int(d.total)} detalhe="Fora dos números da fila"
+              info={`Solicitações com status "em fila, aguardando melhora clínica (prazo até 180 dias)" no SMSRio.`}
+              acao={prazo ? { texto: "Ver todos", onClick: () => setPrazo("") } : undefined} />
+            <Kpi tom="alerta" rotulo="Prazo vencido" valor={int(d.vencido)} detalhe={`Há mais de ${d.prazo_dias} dias no status`} acao={filtro("vencido")} />
+            <Kpi rotulo={`Vencem em até ${d.aviso_dias} dias`} valor={int(d.vencendo)} detalhe="Reavaliar agora" acao={filtro("vencendo")} />
+            <Kpi rotulo="No prazo" valor={int(d.no_prazo)} detalhe={d.sem_data ? `${int(d.sem_data)} sem data de status` : "Acompanhar"} acao={filtro("no_prazo")} />
+            <Kpi rotulo="Sem registro" valor={int(d.sem_registro)} detalhe="Nenhuma observação na ficha" />
+          </div>
+          <Card titulo="Acompanhamento de melhora clínica"
+            subtitulo={<>{prazo ? <><span className="filtro-ativo">{PRAZOS[prazo][0]}</span> · <button className="link" onClick={() => setPrazo("")}>ver todos</button> · </> : null}Mais atrasados primeiro · clique na linha para abrir a ficha e registrar o acompanhamento</>}
+            info="O prazo conta da última alteração de status no SMSRio. Para sair desta lista, o status precisa mudar no SMSRio: voltar para aguardando cirurgia ou ser encerrado. A mudança aparece aqui na importação seguinte."
+            acoes={<button onClick={exportar} disabled={!itens.length}>Exportar CSV</button>}>
+            <div className="tabela-rolagem">
+              <table className="tabela">
+                <thead><tr><th>Prazo</th><th>Paciente</th><th>Procedimento</th><th>Entrada</th><th>No status desde</th><th>Último registro</th></tr></thead>
+                <tbody>
+                  {itens.map((i: any) => (
+                    <tr key={i.id} className="linha-paciente" onClick={() => onFicha(i.id)} title="Abrir ficha do paciente">
+                      <td className="sem-quebra"><Chip tom={PRAZOS[i.prazo][1]}>{i.dias_restantes === null ? "Sem data" : i.dias_restantes < 0 ? `Vencido há ${int(-i.dias_restantes)} d` : i.dias_restantes === 0 ? "Vence hoje" : `Faltam ${int(i.dias_restantes)} d`}</Chip>{i.limite && <div className="muted">até {data(i.limite)}</div>}</td>
+                      <td><b>{i.nome}</b>{i.prontuario && <div className="muted">Pront. {i.prontuario}</div>}</td>
+                      <td className="trunc" title={i.procedimento + lado(i.lateralidade)}>{i.procedimento}{lado(i.lateralidade)}<div className="muted">{abreviaEsp(i.especialidade)}</div></td>
+                      <td className="sem-quebra">{data(i.data_entrada)}</td>
+                      <td className="sem-quebra">{data(i.data_status)}</td>
+                      <td className="trunc" title={i.ultima_observacao ?? undefined}>{i.ultima_observacao ? <>{i.ultima_observacao}<div className="muted">{i.observacao_por} · {dataHora(i.observacao_em)}</div></> : <span className="muted">Sem registro</span>}</td>
+                    </tr>
+                  ))}
+                  {itens.length === 0 && <tr><td colSpan={6} className="vazio">Nenhuma solicitação nesta situação.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
+      )}
+    </Estado>
   );
 }
 

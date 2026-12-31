@@ -124,7 +124,8 @@ export default function Inicio() {
           <h3>Fila Cirúrgica</h3>
           <p className="muted">Espera, especialidades, pacientes e saídas.</p>
           <div className="painel-num">{int(fila.dados?.total)}</div>
-          <div className="muted">pacientes em fila · mediana de {int(fila.dados?.mediana_espera_dias)} dias</div>
+          <div className="muted">solicitações em fila · mediana de {int(fila.dados?.mediana_espera_dias)} dias</div>
+          {fila.dados?.melhora_clinica?.vencido > 0 && <div className="muted">{int(fila.dados.melhora_clinica.vencido)} em melhora clínica com prazo vencido</div>}
         </Link>
         <Link to="/centro-cirurgico" className="painel-link">
           <h3>Centro Cirúrgico</h3>

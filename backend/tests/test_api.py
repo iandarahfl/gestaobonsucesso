@@ -131,3 +131,35 @@ def test_coletor_automatico(cliente, monkeypatch):
     assert r.status_code == 201 and not r.json()["repetido"] and r.json()["importacao"]["usuario_nome"] == "Coletor automático"
     r = cliente.post("/api/importacoes/coletor", files={"arquivo": ("x.csv", amostras.internacoes_csv())}, headers={"X-Coletor-Token": "c" * 40})
     assert r.json()["repetido"]
+
+
+def test_melhora_clinica_fora_da_fila_com_prazo(cliente):
+    from datetime import timedelta
+
+    from app.relogio import hoje
+
+    h = entrar(cliente)
+    status = "EM FILA, AGUARDANDO MELHORA CLÍNICA (PRAZO ATÉ 180 DIAS)"
+
+    def situacao(dias):
+        arq = amostras.fila(status, (hoje() - timedelta(days=dias)).isoformat())
+        assert cliente.post("/api/importacoes", files={"arquivo": ("fila.xls", arq)}, headers=h).status_code == 201
+        return cliente.get("/api/fila/melhora-clinica", headers=h).json()
+
+    r = situacao(181)
+    assert r["total"] == r["vencido"] == r["sem_registro"] == 1 and r["itens"][0]["dias_restantes"] == -1
+    assert situacao(180)["vencendo"] == 1  # último dia do prazo ainda não venceu
+    r = situacao(10)
+    assert r["no_prazo"] == 1 and r["itens"][0]["dias_restantes"] == 170
+    fid = r["itens"][0]["id"]
+    # fora da fila hoje, no SAPC e na lista; dentro dela antes da mudança de status
+    res = cliente.get("/api/fila/resumo", headers=h).json()
+    assert res["total"] == 1 and res["melhora_clinica"]["total"] == 1 and res["evolucao"][0]["total"] == 2
+    assert cliente.get("/api/fila/pacientes", headers=h).json()["total"] == 1
+    assert cliente.get("/api/sapc/resumo", headers=h).json()["em_fila"] == 1
+    cliente.post(f"/api/fila/{fid}/observacoes", json={"texto": "Reavaliar em janeiro"}, headers=h)
+    r = cliente.get("/api/fila/melhora-clinica", headers=h).json()
+    assert r["sem_registro"] == 0 and r["itens"][0]["ultima_observacao"] == "Reavaliar em janeiro"
+    # voltou a aguardar cirurgia: volta para a fila
+    cliente.post("/api/importacoes", files={"arquivo": ("fila.xls", amostras.fila())}, headers=h)
+    assert cliente.get("/api/fila/resumo", headers=h).json()["total"] == 2
