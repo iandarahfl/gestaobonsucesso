@@ -86,7 +86,6 @@ export default function Fila() {
     const safeFilters: Record<string, DaraFilterValue> = { recorte: f.recorte };
     if (f.especialidade.length > 0) safeFilters.especialidade = f.especialidade;
     if (f.procedimento.length > 0) safeFilters.procedimento = f.procedimento;
-    if (f.situacao.length > 0) safeFilters.situacao = f.situacao;
     if (f.prioridade.length > 0) safeFilters.prioridade = f.prioridade;
     if (f.complexidade.length > 0) safeFilters.complexidade = f.complexidade;
     if (f.sexo.length > 0) safeFilters.sexo = f.sexo;
@@ -236,7 +235,7 @@ export default function Fila() {
     return null;
   }, [
     aba, r, saidas.dados, meses, saidaIni, saidaFim,
-    f.recorte, f.especialidade, f.procedimento, f.situacao, f.prioridade, f.complexidade, f.sexo, f.ano_entrada, f.judicializada, f.cid,
+    f.recorte, f.especialidade, f.procedimento, f.prioridade, f.complexidade, f.sexo, f.ano_entrada, f.judicializada, f.cid,
   ]);
 
   useRegisterDaraSnapshot(daraSnapshot);
