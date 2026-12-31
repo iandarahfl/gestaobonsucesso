@@ -54,6 +54,18 @@ function passoNaPagina(passo) {
     const carregando = [...document.querySelectorAll("div.loading, .spinner")].some(visivel);
     return { ok: !!r && r.pendentes === 0 && Date.now() - r.ultima > 1500 && !carregando };
   }
+  if (passo.selecionar || passo.conferir) {
+    const sel = [...document.querySelectorAll(passo.selecionar || passo.conferir)].find((s) =>
+      visivel(s) && [...s.options].some((o) => o.text.trim().toUpperCase() === passo.opcao));
+    if (!sel) return { ok: false };
+    const op = [...sel.options].find((o) => o.text.trim().toUpperCase() === passo.opcao);
+    if (passo.conferir) return sel.value === op.value ? { ok: true } : { erroFatal: `não consegui escolher ${passo.opcao} na lista` };
+    sel.value = op.value;
+    op.selected = true;
+    sel.dispatchEvent(new Event("input", { bubbles: true }));
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: true };
+  }
   if (passo.clicar) {
     const el = achar(passo.clicar, passo.texto);
     if (!el || el.disabled) return { ok: false };
@@ -91,6 +103,7 @@ async function rodarPasso(tabId, passo) {
       r = res && res.result;
     } catch (e) { r = { ok: false, erro: e.message }; }
     if (r && r.login) throw new Error("faça login no SMSRio e tente de novo");
+    if (r && r.erroFatal) throw new Error(r.erroFatal);
     if (r && r.ok) return r;
     if (Date.now() > limite) throw new Error(`a tela não respondeu (${passo.texto || passo.esperar || passo.sumir || "carregando"})`);
     await dorme(1000);
