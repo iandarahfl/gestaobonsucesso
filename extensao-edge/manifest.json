@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Gestão HGB - Baixar relatórios",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Baixa relatórios do e-SUS Report e mapeia as exportações do SMSRio para o Gestão HGB.",
   "action": {
     "default_popup": "popup.html",
@@ -32,5 +32,28 @@
   },
   "background": {
     "service_worker": "mapear.js"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.smsrio.org/*"
+      ],
+      "js": [
+        "gravar-pagina.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*.smsrio.org/*"
+      ],
+      "js": [
+        "ponte.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
 }
