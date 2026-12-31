@@ -15,9 +15,13 @@ Se o Edge não deixar ligar o modo de desenvolvedor, é bloqueio da TI: peça a 
 2. Clique no ícone da extensão, escolha o período (o padrão é do 1º dia de dois meses atrás até hoje, para pegar as altas de quem internou antes) e clique em **Baixar**.
 3. Suba os arquivos de `Downloads\esus-report` na tela Importações do Gestão HGB.
 
-## SMSRio: mapear as exportações (provisório)
-1. Clique em **Gravar** na extensão.
-2. Entre no SMSRio (login e reCAPTCHA são seus) e exporte uma vez cada relatório.
-3. Clique em **Parar de gravar** e em **Copiar mapa**, e cole na conversa.
+## SMSRio
+1. Entre no SMSRio no mesmo navegador (login e reCAPTCHA são seus).
+2. Na extensão, marque os relatórios (fila, salas, leitos, emergência, movimentação, impedimentos) e clique em **Baixar selecionados**.
+3. A extensão abre uma aba, faz os mesmos cliques que você faria e fecha a aba no fim. O próprio SMSRio gera os arquivos, iguais aos da exportação manual.
+4. Os arquivos ficam em `Downloads\smsrio\AAAA-MM-DD\`. Suba todos em Importações.
 
-Grava endereço e método das requisições, os botões clicados (rótulo curto), os campos de filtro (valor só quando é data) e os nomes das colunas das respostas JSON. Não grava dados de pacientes, cookies, cabeçalhos, senhas nem nada das telas de login; cliques em células de tabela são ignorados.
+Observações: a fila leva 1 a 2 minutos; salas sai com o período padrão da tela (mês atual); movimentação usa os últimos 7 dias.
+
+## Para incluir um relatório novo
+Acrescente um item em `relatorios.js` (endereço da tela e os passos: esperar, clicar, datas). Para mapear uma tela nova, use "Mapear exportações (suporte)" no fim da extensão: grava os botões clicados, os campos de filtro (valor só quando é data) e os nomes das colunas. Não grava dados de pacientes, cookies, senhas nem nada das telas de login.

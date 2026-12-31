@@ -4,6 +4,10 @@
 (() => {
   if (window.__hgbGravador) return;
   window.__hgbGravador = true;
+  // Contador de requisições em andamento: a automação espera a página terminar de carregar os dados.
+  const rede = (window.__hgbRede = { pendentes: 0, ultima: Date.now() });
+  const comecou = () => { rede.pendentes++; rede.ultima = Date.now(); };
+  const terminou = () => { rede.pendentes = Math.max(0, rede.pendentes - 1); rede.ultima = Date.now(); };
   const enviar = (item) => window.postMessage({ __hgb: 1, item: { ...item, pagina: location.pathname + location.hash.split("?")[0] } }, "*");
   const ROTULAVEL = "button,a,label,th,[role=button],[role=tab],[role=menuitem],[role=option],.v-btn,.v-tab,.v-list-item,.btn,.dropdown-item";
   const seguro = (t) => (t || "").replace(/\s+/g, " ").trim().slice(0, 40).replace(/\d{5,}/g, "#");
@@ -87,6 +91,8 @@
   XMLHttpRequest.prototype.open = function (m, u) { this.__hgb = { metodo: m, ...urlCurta(u) }; return abrir.apply(this, arguments); };
   XMLHttpRequest.prototype.send = function (b) {
     const info = this.__hgb;
+    comecou();
+    this.addEventListener("loadend", terminou);
     if (info) {
       info.corpo = corpo(b);
       this.addEventListener("load", () => {
@@ -99,7 +105,9 @@
   };
   const buscar = window.fetch;
   window.fetch = async function (u, o = {}) {
-    const r = await buscar.apply(this, arguments);
+    comecou();
+    let r;
+    try { r = await buscar.apply(this, arguments); } finally { terminou(); }
     try {
       const info = { metodo: o.method || "GET", ...urlCurta(typeof u === "string" ? u : u.url), corpo: corpo(o.body) };
       r.clone().text().then((t) => enviar({ evento: "resposta", ...info, status: r.status, resposta: estrutura(t) || `(${t.length} caracteres, não é JSON)` }));
