@@ -121,7 +121,7 @@
   };
   // Durante a automação (window.__hgbCaptura), o arquivo que a página monta é entregue direto à extensão,
   // que salva pela API de downloads. Assim o navegador não segura o download por "vários arquivos automáticos".
-  const LIMITE_CAPTURA = 25 * 1024 * 1024; // acima disso (a fila, ~45 MB) segue o download normal da página
+  const LIMITE_CAPTURA = 150 * 1024 * 1024;
   const ehArquivo = (a) => a && a.hasAttribute && a.hasAttribute("download") && /^(blob|data):/.test(a.href || "");
   async function capturar(a) {
     try {
