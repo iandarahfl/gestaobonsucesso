@@ -119,10 +119,34 @@
     try { if (b instanceof Blob) enviar({ evento: "arquivo", tipo: b.type, tamanho: b.size }); } catch {}
     return criarUrl.apply(this, arguments);
   };
+  // Durante a automação (window.__hgbCaptura), o arquivo que a página monta é entregue direto à extensão,
+  // que salva pela API de downloads. Assim o navegador não segura o download por "vários arquivos automáticos".
+  const LIMITE_CAPTURA = 25 * 1024 * 1024; // acima disso (a fila, ~45 MB) segue o download normal da página
+  const ehArquivo = (a) => a && a.hasAttribute && a.hasAttribute("download") && /^(blob|data):/.test(a.href || "");
+  async function capturar(a) {
+    try {
+      const blob = await (await fetch(a.href)).blob();
+      if (blob.size > LIMITE_CAPTURA) return false;
+      const dataUrl = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = erro; r.readAsDataURL(blob); });
+      window.postMessage({ __hgbArquivo: 1, nome: a.download || "arquivo.xls", dataUrl }, "*");
+      return true;
+    } catch { return false; }
+  }
   const clicarA = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
-    if (this.download !== undefined && (this.href.startsWith("blob:") || this.href.startsWith("data:")))
+    if (ehArquivo(this))
       enviar({ evento: "download", nome: seguro(this.download).replace(/[^\w.\- ]/g, "_"), tipoHref: this.href.split(":")[0] });
+    if (window.__hgbCaptura && ehArquivo(this)) {
+      const a = this, args = arguments;
+      capturar(a).then((ok) => { if (!ok) clicarA.apply(a, args); });
+      return;
+    }
     return clicarA.apply(this, arguments);
   };
+  window.addEventListener("click", (e) => {
+    const a = e.target && e.target.closest && e.target.closest("a");
+    if (!window.__hgbCaptura || !ehArquivo(a) || a.__hgbLiberado) return;
+    e.preventDefault();
+    capturar(a).then((ok) => { if (!ok) { a.__hgbLiberado = true; clicarA.call(a); } });
+  }, true);
 })();
