@@ -8,3 +8,4 @@ ol{padding-left:18px;margin:10px 0;max-height:220px;overflow:auto}
 li.ok{color:#2e7d32}li.erro{color:#b3261e}
 .nota{font-size:11px;color:#666}
 hr{border:0;border-top:1px solid #dde5e1;margin:14px 0}h2{font-size:14px;margin:0 0 4px;color:#3D5950}button.sec{background:#6F9A87}button.gravando{background:#b3261e}
+.marcar{display:flex;justify-content:flex-start;gap:6px;margin:3px 0}.marcar input{margin:0}details{margin-top:6px}summary{cursor:pointer;color:#6F9A87;font-size:12px}li.andamento{color:#3D5950;font-weight:600}li.fila{color:#888}
