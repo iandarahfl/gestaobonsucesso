@@ -6,10 +6,32 @@ const hojeIso = () => { const d = new Date(); return new Date(d.getTime() - d.ge
 
 let downloadEsperado = null; // { relatorio, resolver }
 
+// Registro técnico (Copiar log no popup). Só passos, tempos, endereços sem parâmetros e erros:
+// nunca conteúdo de tela ou de arquivo.
+let filaLog = Promise.resolve();
+function registrar(texto) {
+  const linha = `${new Date().toLocaleTimeString("pt-BR")} ${texto}`;
+  filaLog = filaLog.then(async () => {
+    const { smsrioLog = [] } = await chrome.storage.local.get("smsrioLog");
+    smsrioLog.push(linha);
+    await chrome.storage.local.set({ smsrioLog: smsrioLog.slice(-400) });
+  }).catch(() => {});
+}
+self.addEventListener("error", (e) => registrar(`ERRO extensão: ${e.message}`));
+self.addEventListener("unhandledrejection", (e) => registrar(`ERRO extensão: ${e.reason && e.reason.message || e.reason}`));
+registrar(`extensão iniciada (v${chrome.runtime.getManifest().version})`);
+
+chrome.downloads.onChanged.addListener((d) => {
+  if (d.state) registrar(`download ${d.id}: ${d.state.current}`);
+  if (d.error) registrar(`download ${d.id}: ERRO ${d.error.current}`);
+  if (d.filename) registrar(`download ${d.id}: salvo como ${d.filename.current.split(/[\\/]/).slice(-3).join("/")}`);
+});
+
 const doSmsrio = (item) => item.url.startsWith("blob:https://web2.smsrio.org") || item.url.startsWith("data:");
 
 // Se a captura falhar e a página baixar por conta própria, a automação segue mesmo assim.
 chrome.downloads.onCreated.addListener((item) => {
+  registrar(`download ${item.id} criado: ${item.url.slice(0, 12)}… ${item.byExtensionId === chrome.runtime.id || item.url.startsWith("blob:chrome-extension") ? "(pela extensão)" : "(pela página)"}${downloadEsperado ? "" : " — nenhum relatório esperando"}`);
   const esp = downloadEsperado;
   if (!esp || !doSmsrio(item) || item.byExtensionId === chrome.runtime.id) return;
   downloadEsperado = null;
@@ -31,14 +53,16 @@ async function salvarCapturado(msg) {
   const esp = downloadEsperado;
   await garantirOffscreen();
   const r = await chrome.runtime.sendMessage({ alvo: "offscreen", ...msg });
+  registrar(`arquivo capturado: parte ${msg.i + 1} de ${msg.n} (${Math.round(msg.parte.length / 1024)} KB)${r && r.url ? " — montado" : ""}`);
   if (!r || !r.url) return; // ainda faltam partes
-  if (!esp) return;
+  if (!esp) { registrar("arquivo capturado, mas nenhum relatório esperando (descartado)"); return; }
   downloadEsperado = null;
   const nome = String(msg.nome || "arquivo.xls").replace(/[^\w.\- ]/g, "_");
   try {
     const id = await chrome.downloads.download({ url: r.url, filename: `smsrio/${hojeIso()}/${esp.relatorio.id}-${nome}`, conflictAction: "overwrite" });
     esp.resolver(id);
   } catch (e) {
+    registrar(`ERRO ao salvar: ${e.message}`);
     esp.resolver(null);
   }
 }
@@ -128,7 +152,9 @@ function passoNaPagina(passo) {
   return { ok: true };
 }
 
+let ultimoResumo = "";
 async function rodarPasso(tabId, passo) {
+  ultimoResumo = "";
   const limite = Date.now() + (passo.max || 60) * 1000;
   for (;;) {
     let r;
@@ -136,6 +162,8 @@ async function rodarPasso(tabId, passo) {
       const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: passoNaPagina, args: [passo] });
       r = res && res.result;
     } catch (e) { r = { ok: false, erro: e.message }; }
+    const resumo = r ? JSON.stringify(r).slice(0, 120) : "sem resposta";
+    if (resumo !== ultimoResumo) { registrar(`  ${rotulo(passo)} → ${resumo}`); ultimoResumo = resumo; }
     if (r && r.login) throw new Error("faça login no SMSRio e tente de novo");
     if (r && r.erroFatal) throw new Error(r.erroFatal);
     if (r && r.ok) return r;
@@ -162,12 +190,15 @@ async function baixarSmsrio(ids) {
   if (rodando) return;
   rodando = true;
   const escolhidos = RELATORIOS_SMSRIO.filter((r) => ids.includes(r.id));
+  filaLog = filaLog.then(() => chrome.storage.local.set({ smsrioLog: [] }));
+  registrar(`início: ${ids.join(", ")}`);
   const lista = escolhidos.map((r) => ({ id: r.id, nome: r.nome, estado: "fila", msg: "aguardando" }));
   await status(lista);
   const aba = await chrome.tabs.create({ url: "about:blank", active: true });
   try {
     for (let i = 0; i < escolhidos.length; i++) {
       const rel = escolhidos[i];
+      registrar(`== ${rel.id}: abrindo ${rel.url.replace(SMSRIO_BASE, "")}`);
       lista[i] = { ...lista[i], estado: "andamento", msg: "abrindo a tela..." };
       await status(lista);
       try {
@@ -201,9 +232,11 @@ async function baixarSmsrio(ids) {
           await dorme(1000);
         }
         const nome = await nomeDoArquivo(idArquivo);
+        registrar(`OK ${rel.id}: ${nome}`);
         lista[i] = { ...lista[i], estado: "ok", msg: `baixado (${nome})` + (aviso ? ` — ${aviso}` : "") };
       } catch (e) {
         downloadEsperado = null;
+        registrar(`ERRO ${rel.id}: ${e.message}`);
         lista[i] = { ...lista[i], estado: "erro", msg: e.message };
         if (/login/.test(e.message)) {
           for (let j = i + 1; j < lista.length; j++) lista[j] = { ...lista[j], estado: "erro", msg: "não tentado" };
@@ -222,6 +255,7 @@ async function baixarSmsrio(ids) {
 chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
   if (msg && msg.tipo === "smsrio-baixar") { baixarSmsrio(msg.ids); responder({ ok: true }); }
   if (msg && msg.tipo === "arquivo-parte") salvarCapturado(msg);
+  if (msg && msg.tipo === "log-pagina") registrar(`  página: ${String(msg.texto).slice(0, 200)}`);
 });
 
 // Se o navegador reiniciou a extensão no meio, não deixa a lista presa em "andamento".

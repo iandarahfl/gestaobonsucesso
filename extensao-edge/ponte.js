@@ -15,3 +15,8 @@ window.addEventListener("message", (e) => {
       await chrome.runtime.sendMessage({ tipo: "arquivo-parte", id, i, n, nome: e.data.nome, parte: d.slice(i * TAM, (i + 1) * TAM) }).catch(() => {});
   })();
 });
+
+window.addEventListener("message", (e) => {
+  if (e.source !== window || !e.data || e.data.__hgbLog !== 1) return;
+  chrome.runtime.sendMessage({ tipo: "log-pagina", texto: e.data.texto }).catch(() => {});
+});
