@@ -107,12 +107,20 @@ function passoNaPagina(passo) {
     return { ok: !!r && r.pendentes === 0 && Date.now() - r.ultima > 1500 && !carregando };
   }
   if (passo.selecionar || passo.conferir) {
-    const sel = [...document.querySelectorAll(passo.selecionar || passo.conferir)].find((s) =>
-      visivel(s) && [...s.options].some((o) => o.text.trim().toUpperCase() === passo.opcao));
-    if (!sel) return { ok: false };
-    const op = [...sel.options].find((o) => o.text.trim().toUpperCase() === passo.opcao);
+    const norm = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+    const alvo = norm(passo.opcao);
+    const todos = [...document.querySelectorAll(passo.selecionar || passo.conferir)];
+    const comOpcao = todos.filter((s) => [...s.options].some((o) => norm(o.text) === alvo || norm(o.text).startsWith(alvo + " ")));
+    // Prefere a lista de status (a que tem "AGUARDANDO CIRURGIA"); visível de preferência.
+    const sel = comOpcao.find((s) => [...s.options].some((o) => norm(o.text).includes("AGUARDANDO")) && visivel(s))
+      || comOpcao.find((s) => [...s.options].some((o) => norm(o.text).includes("AGUARDANDO")))
+      || comOpcao.find(visivel) || comOpcao[0];
+    if (!sel) return { ok: false, listas: todos.slice(0, 8).map((s) => ({ visivel: visivel(s), opcoes: s.options.length, primeiras: [...s.options].slice(0, 3).map((o) => norm(o.text).slice(0, 25)) })) };
+    const op = [...sel.options].find((o) => norm(o.text) === alvo) || [...sel.options].find((o) => norm(o.text).startsWith(alvo + " "));
     if (passo.conferir) return sel.value === op.value ? { ok: true } : { erroFatal: `não consegui escolher ${passo.opcao} na lista` };
-    sel.value = op.value;
+    sel.focus();
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+    setter.call(sel, op.value);
     op.selected = true;
     sel.dispatchEvent(new Event("input", { bubbles: true }));
     sel.dispatchEvent(new Event("change", { bubbles: true }));

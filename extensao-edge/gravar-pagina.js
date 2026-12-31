@@ -114,10 +114,14 @@
     } catch {}
     return r;
   };
+  // Guarda o Blob de cada endereço criado: a página costuma revogar o endereço logo depois do clique,
+  // e aí não dá mais para lê-lo pelo endereço.
+  const blobs = new Map();
   const criarUrl = URL.createObjectURL;
   URL.createObjectURL = function (b) {
-    try { if (b instanceof Blob) enviar({ evento: "arquivo", tipo: b.type, tamanho: b.size }); } catch {}
-    return criarUrl.apply(this, arguments);
+    const url = criarUrl.apply(this, arguments);
+    try { if (b instanceof Blob) { blobs.set(url, b); enviar({ evento: "arquivo", tipo: b.type, tamanho: b.size }); setTimeout(() => blobs.delete(url), 600000); } } catch {}
+    return url;
   };
   // Durante a automação (window.__hgbCaptura), o arquivo que a página monta é entregue direto à extensão,
   // que salva pela API de downloads. Assim o navegador não segura o download por "vários arquivos automáticos".
@@ -127,7 +131,7 @@
   async function capturar(a) {
     logar(`captura iniciada: ${a.href.slice(0, 10)}… nome ${a.download || "(sem nome)"}`);
     try {
-      const blob = await (await fetch(a.href)).blob();
+      const blob = blobs.get(a.href) || await (await fetch(a.href)).blob();
       if (blob.size > LIMITE_CAPTURA) { logar("arquivo grande demais para captura"); return false; }
       const dataUrl = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = erro; r.readAsDataURL(blob); });
       window.postMessage({ __hgbArquivo: 1, nome: a.download || "arquivo.xls", dataUrl }, "*");
