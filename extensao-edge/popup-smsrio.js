@@ -38,3 +38,10 @@ botao.addEventListener("click", async () => {
 
 chrome.storage.local.get("smsrioStatus").then(({ smsrioStatus }) => mostrar(smsrioStatus));
 chrome.storage.onChanged.addListener((m) => { if (m.smsrioStatus) mostrar(m.smsrioStatus.newValue); });
+
+document.getElementById("copiar-log").addEventListener("click", async () => {
+  const { smsrioLog = [] } = await chrome.storage.local.get("smsrioLog");
+  const v = chrome.runtime.getManifest().version;
+  await navigator.clipboard.writeText(`LOG EXTENSÃO GESTÃO HGB v${v} (${navigator.userAgent.match(/(Edg|Chrome)\/[\d.]+/g)?.join(" ")})\n` + smsrioLog.join("\n"));
+  document.getElementById("msg-log").textContent = `${smsrioLog.length} linhas copiadas. Cole na conversa com o Claude.`;
+});

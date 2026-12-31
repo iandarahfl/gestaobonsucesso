@@ -123,14 +123,17 @@
   // que salva pela API de downloads. Assim o navegador não segura o download por "vários arquivos automáticos".
   const LIMITE_CAPTURA = 150 * 1024 * 1024;
   const ehArquivo = (a) => a && a.hasAttribute && a.hasAttribute("download") && /^(blob|data):/.test(a.href || "");
+  const logar = (texto) => window.postMessage({ __hgbLog: 1, texto }, "*");
   async function capturar(a) {
+    logar(`captura iniciada: ${a.href.slice(0, 10)}… nome ${a.download || "(sem nome)"}`);
     try {
       const blob = await (await fetch(a.href)).blob();
-      if (blob.size > LIMITE_CAPTURA) return false;
+      if (blob.size > LIMITE_CAPTURA) { logar("arquivo grande demais para captura"); return false; }
       const dataUrl = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = erro; r.readAsDataURL(blob); });
       window.postMessage({ __hgbArquivo: 1, nome: a.download || "arquivo.xls", dataUrl }, "*");
+      logar(`captura enviada: ${Math.round(blob.size / 1024)} KB`);
       return true;
-    } catch { return false; }
+    } catch (e) { logar(`ERRO na captura: ${e.message}`); return false; }
   }
   const clicarA = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
