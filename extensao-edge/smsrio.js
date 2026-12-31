@@ -19,7 +19,7 @@ chrome.downloads.onCreated.addListener((item) => {
 
 // Coloca o arquivo em Downloads\smsrio\AAAA-MM-DD, com o relatório no começo do nome.
 chrome.downloads.onDeterminingFilename.addListener((item, sugerir) => {
-  if (renomear && doSmsrio(item)) {
+  if (renomear && doSmsrio(item) && item.byExtensionId !== chrome.runtime.id) {
     const nome = (item.filename || "arquivo.xls").split(/[\\/]/).pop();
     sugerir({ filename: `smsrio/${hojeIso()}/${renomear.id}-${nome}`, conflictAction: "overwrite" });
     return;
@@ -28,6 +28,7 @@ chrome.downloads.onDeterminingFilename.addListener((item, sugerir) => {
 });
 
 async function nomeDoArquivo(id) {
+  if (id === null) return "arquivo";
   for (let i = 0; i < 20; i++) {
     const [d] = await chrome.downloads.search({ id });
     if (d && d.filename) return d.filename.split(/[\\/]/).pop();
@@ -140,6 +141,8 @@ async function baixarSmsrio(ids) {
         const t = await abrir(aba.id, rel.url);
         if (!t.url.startsWith(SMSRIO_BASE + rel.url.slice(SMSRIO_BASE.length).split("#")[0]))
           throw new Error("faça login no SMSRio e tente de novo");
+        // Liga a captura do arquivo na página.
+        await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: "MAIN", func: () => { window.__hgbCaptura = true; } }).catch(() => {});
         let aviso = null;
         let chegou = null;
         for (const [n, passo] of rel.passos.entries()) {
@@ -178,4 +181,13 @@ async function baixarSmsrio(ids) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, responder) => {
   if (msg && msg.tipo === "smsrio-baixar") { baixarSmsrio(msg.ids); responder({ ok: true }); }
+  if (msg && msg.tipo === "arquivo") {
+    const esp = downloadEsperado;
+    if (!esp) return;
+    downloadEsperado = null;
+    const nome = String(msg.nome || "arquivo.xls").replace(/[^\w.\- ]/g, "_");
+    chrome.downloads.download({ url: msg.dataUrl, filename: `smsrio/${hojeIso()}/${esp.relatorio.id}-${nome}`, conflictAction: "overwrite" })
+      .then((id) => esp.resolver(id))
+      .catch(() => esp.resolver(null));
+  }
 });
