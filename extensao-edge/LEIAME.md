@@ -21,7 +21,7 @@ Se o Edge não deixar ligar o modo de desenvolvedor, é bloqueio da TI: peça a 
 3. A extensão abre uma aba, faz os mesmos cliques que você faria e fecha a aba no fim. O próprio SMSRio gera os arquivos, iguais aos da exportação manual.
 4. Os arquivos ficam em `Downloads\smsrio\AAAA-MM-DD\`. Suba todos em Importações.
 
-Observações: a fila leva 1 a 2 minutos; salas sai com o período padrão da tela (mês atual); movimentação usa os últimos 7 dias.
+Observações: a fila sai com status TODOS (histórico completo, que o sistema precisa) e leva 1 a 2 minutos; salas sai com o período padrão da tela (mês atual); movimentação usa os últimos 7 dias.
 
 ## Para incluir um relatório novo
 Acrescente um item em `relatorios.js` (endereço da tela e os passos: esperar, clicar, datas). Para mapear uma tela nova, use "Mapear exportações (suporte)" no fim da extensão: grava os botões clicados, os campos de filtro (valor só quando é data) e os nomes das colunas. Não grava dados de pacientes, cookies, senhas nem nada das telas de login.

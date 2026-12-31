@@ -4,6 +4,8 @@
 //   sumir:    seletor que precisa desaparecer (ex.: tela de "carregando")
 //   rede:     espera a página terminar as requisições
 //   clicar:   seletor + texto do botão
+//   selecionar: escolhe a opção (pelo texto) de uma lista suspensa
+//   conferir: confirma que a lista está com a opção escolhida (para antes de exportar, se não estiver)
 //   datas:    preenche Início/Fim de um calendário (vuejs-datepicker) com os últimos N dias
 const SMSRIO_BASE = "https://web2.smsrio.org";
 const RELATORIOS_SMSRIO = [
@@ -13,6 +15,9 @@ const RELATORIOS_SMSRIO = [
     passos: [
       { esperar: "button", texto: "Listar solicitações" },
       { rede: true },
+      // O sistema precisa do histórico completo: status TODOS (a tela abre em "EM FILA, AGUARDANDO CIRURGIA").
+      { selecionar: "select", opcao: "TODOS" },
+      { conferir: "select", opcao: "TODOS" },
       { clicar: "button", texto: "Listar solicitações" },
       { rede: true, max: 180 },
       { esperar: "div[id^='export_']", texto: "Exportar" },
