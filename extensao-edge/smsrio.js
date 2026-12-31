@@ -85,6 +85,7 @@ function rotulo(p) {
   if (p.selecionar) return `escolher ${p.opcao}`;
   if (p.conferir) return `conferir ${p.opcao}`;
   if (p.datas) return "preencher as datas";
+  if (p.conferirDatas) return "conferir as datas";
   return "passo";
 }
 
@@ -153,9 +154,43 @@ function passoNaPagina(passo) {
       if (typeof vm.close === "function") vm.close(true);
       return true;
     };
+    window.__hgbTentDatas = 0;
     const a = definir(cals[0], ini), b = definir(cals[1], fim);
     const textos = cals.map((c) => (c.querySelector("input") || {}).value || "");
     return { ok: true, aviso: a && b ? null : "datas não ajustadas (ficou o período padrão da tela)", textos, esperado: [fmt(ini), fmt(fim)] };
+  }
+  if (passo.conferirDatas) {
+    // Confere o que a tela mostra (depois de o Vue redesenhar). Se o início não mudou,
+    // escolhe o dia pelo próprio calendário, como a pessoa faria.
+    const cals = [...document.querySelectorAll(passo.conferirDatas)];
+    if (cals.length < 2) return { ok: false };
+    const fim = new Date(); fim.setHours(0, 0, 0, 0);
+    const ini = new Date(fim); ini.setDate(ini.getDate() - (passo.dias - 1));
+    const fmt = (d) => d.toLocaleDateString("pt-BR");
+    const textos = cals.map((c) => (c.querySelector("input") || {}).value || "");
+    if (textos[0] === fmt(ini) && textos[1] === fmt(fim)) return { ok: true, textos };
+    window.__hgbTentDatas = (window.__hgbTentDatas || 0) + 1;
+    if (window.__hgbTentDatas > 6) return { ok: true, textos, aviso: `datas não ajustadas: a tela ficou com ${textos.join(" a ")}` };
+    const escolherPeloCalendario = (cal, d) => {
+      let caixa = [...cal.querySelectorAll(".vdp-datepicker__calendar")].find(visivel);
+      for (const sel of [".vdp-datepicker__calendar-button", "input"]) {
+        if (caixa) break;
+        const b = cal.querySelector(sel);
+        if (b) b.click();
+        caixa = [...cal.querySelectorAll(".vdp-datepicker__calendar")].find(visivel);
+      }
+      if (!caixa) return false;
+      const atual = cal.__vue__ && cal.__vue__.pageDate ? new Date(cal.__vue__.pageDate) : new Date();
+      let voltar = (atual.getFullYear() - d.getFullYear()) * 12 + atual.getMonth() - d.getMonth();
+      for (; voltar > 0; voltar--) { const p = caixa.querySelector(".prev"); if (p) p.click(); }
+      const dia = [...caixa.querySelectorAll("span.cell.day")].find((c) => !c.classList.contains("blank") && !c.classList.contains("disabled") && c.textContent.trim() === String(d.getDate()));
+      if (!dia) return false;
+      dia.click();
+      return true;
+    };
+    if (textos[0] !== fmt(ini)) escolherPeloCalendario(cals[0], ini);
+    else if (textos[1] !== fmt(fim)) escolherPeloCalendario(cals[1], fim);
+    return { ok: false, textos, esperado: [fmt(ini), fmt(fim)] };
   }
   return { ok: true };
 }
@@ -175,7 +210,7 @@ async function rodarPasso(tabId, passo) {
     if (r && r.login) throw new Error("faça login no SMSRio e tente de novo");
     if (r && r.erroFatal) throw new Error(r.erroFatal);
     if (r && r.ok) return r;
-    if (Date.now() > limite) throw new Error(`a tela não respondeu (${passo.texto || passo.esperar || passo.sumir || "carregando"})`);
+    if (Date.now() > limite) throw new Error(`a tela não respondeu (${rotulo(passo)})`);
     await dorme(1000);
   }
 }
